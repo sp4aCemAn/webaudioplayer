@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "wgpu mandelbulb",
+  title: "Media Player — local audio player with WebGPU visualizers",
   description:
-    "A rotating Mandelbulb fractal raymarched with signed distance functions in WebGPU, rendered with wgpu and compiled to WebAssembly.",
+    "Play local audio files with audio-reactive WebGPU visualizers — Mandelbulb, Bars & Waves and Neon Plasma. Files never leave this device.",
 };
 
 export default function RootLayout({
