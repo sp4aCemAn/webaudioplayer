@@ -55,3 +55,100 @@
   font-size: 11px;
   white-space: nowrap;
 }
+
+.title-bar__playlist-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid #0d1626;
+  border-radius: var(--r-sm);
+  background: linear-gradient(#5b78a8, #31496f);
+  box-shadow: var(--shadow-out);
+  color: var(--c-text);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.title-bar__playlist-toggle:hover {
+  background: linear-gradient(#6f8fbe, #3b5784);
+}
+
+.title-bar__playlist-toggle:active {
+  box-shadow: var(--shadow-press);
+}
+
+.title-bar__playlist-toggle:focus-visible {
+  outline: 2px solid var(--c-accent-hi);
+  outline-offset: 1px;
+}
+
+.title-bar__playlist-toggle-icon {
+  flex-shrink: 0;
+}
+
+/* Compact layout: narrow phones/embeds or short landscape embeds. */
+@media (max-width: 520px), (max-height: 520px) {
+  .title-bar {
+    gap: 6px;
+    padding: 0 max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+    font-size: 11.5px;
+  }
+
+  .title-bar__playlist-toggle {
+    display: inline-flex;
+    min-height: 20px;
+  }
+}
+
+@media (max-width: 380px) {
+  .title-bar {
+    gap: 4px;
+    padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+    font-size: 11px;
+  }
+
+  .title-bar__app,
+  .title-bar__sep,
+  .title-bar__count {
+    display: none;
+  }
+
+  .title-bar__brand {
+    gap: 0;
+  }
+
+  .title-bar__playlist-toggle {
+    gap: 3px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .title-bar__playlist-toggle-icon {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+@media (max-height: 280px) {
+  .title-bar {
+    font-size: 10px;
+  }
+
+  .title-bar__glyph {
+    width: 13px;
+    height: 13px;
+  }
+
+  .title-bar__playlist-toggle {
+    min-height: 16px;
+    padding: 1px 5px;
+    font-size: 9.5px;
+  }
+}
