@@ -9,7 +9,14 @@
 //
 // Colour space: the reference wrote display-referred sRGB-like colours; our
 // surface is sRGB, so the palette colour is decoded sRGB -> linear before
-// output and the GPU re-encodes on write, preserving the original look.
+// output and the GPU re-encodes on write.
+//
+// Brightness deviation from the source: the reference's early-escape value
+// floor (0.55 * 0.82 ≈ 0.45 display sRGB) renders as a dark olive/brown on our
+// canvas, so we brighten the escaped palette (higher floor/span, higher base
+// brightness plus level/bass terms) and lift the value with a shoulder
+// `1 - (1 - v)^brightness` that asymptotes at 1 instead of clipping. The
+// interior stays dark (slightly lifted) for contrast.
 // Mode-private symbols use the JULIA_ / julia_ prefix.
 
 // ---------------------------------------------------------------------------
@@ -30,7 +37,7 @@ const JULIA_GRID_EXTENT: f32 = 1.15;      // half-extent of the complex plane gr
 const JULIA_PALETTE_S: f32 = 0.72;        // colour palette saturation
 const JULIA_INTERIOR_HUE_OFFSET: f32 = 198.0; // interior hue = hue + 198 deg
 const JULIA_INTERIOR_S: f32 = 0.85;
-const JULIA_INTERIOR_V: f32 = 0.05;
+const JULIA_INTERIOR_V: f32 = 0.07;       // lifted from source 0.05 (still dark)
 const JULIA_TAU: f32 = 6.283185307179586;
 
 // --- Audio mappings ---------------------------------------------------------
@@ -48,10 +55,20 @@ const JULIA_RADIUS_LEVEL: f32 = 0.35;
 const JULIA_HUE_BASS: f32 = 140.0;        // + bass * 140
 const JULIA_HUE_TREBLE: f32 = 80.0;       // - treble * 80
 const JULIA_SPREAD_TREBLE: f32 = 0.15;    // spread = 0.6 + treble * 0.15
-const JULIA_BRIGHTNESS_BASE: f32 = 0.82;  // brightness = min(1.15, 0.82 + beat*0.28 + treble*0.12)
-const JULIA_BRIGHTNESS_BEAT: f32 = 0.28;
-const JULIA_BRIGHTNESS_TREBLE: f32 = 0.12;
-const JULIA_BRIGHTNESS_MAX: f32 = 1.15;
+
+// --- Brightness / value curve (brightened deviation from the source) --------
+// Escaped palette value before lift: value_curve = clamp(VALUE_BASE + t*VALUE_SPAN, 0, 1)
+// (source was 0.55 + t * 0.45). Brightness lifts it via a soft shoulder so
+// peaks stay vivid without clipping the gradient flat:
+//   vv = 1 - (1 - value_curve)^brightness
+const JULIA_VALUE_BASE: f32 = 0.74;       // escaped palette value floor (source 0.55)
+const JULIA_VALUE_SPAN: f32 = 0.26;       // value rise across t (source 0.45; tops out at 1.0)
+const JULIA_BRIGHTNESS_BASE: f32 = 1.02;  // brightness = min(MAX, BASE + beat*BEAT + treble*TREBLE
+const JULIA_BRIGHTNESS_BEAT: f32 = 0.30;  //   + level*LEVEL + bass*BASS)
+const JULIA_BRIGHTNESS_TREBLE: f32 = 0.10;
+const JULIA_BRIGHTNESS_LEVEL: f32 = 0.12;
+const JULIA_BRIGHTNESS_BASS: f32 = 0.06;
+const JULIA_BRIGHTNESS_MAX: f32 = 1.60;   // upper bound on the lift exponent (source 1.15 max)
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -112,7 +129,11 @@ fn fs_julia(input: VsOut) -> @location(0) vec4<f32> {
     let spread = JULIA_COLOR_SPREAD + treble * JULIA_SPREAD_TREBLE;
     let brightness = min(
         JULIA_BRIGHTNESS_MAX,
-        JULIA_BRIGHTNESS_BASE + beat * JULIA_BRIGHTNESS_BEAT + treble * JULIA_BRIGHTNESS_TREBLE,
+        JULIA_BRIGHTNESS_BASE
+            + beat * JULIA_BRIGHTNESS_BEAT
+            + treble * JULIA_BRIGHTNESS_TREBLE
+            + level * JULIA_BRIGHTNESS_LEVEL
+            + bass * JULIA_BRIGHTNESS_BASS,
     );
     let interior = julia_hsv2rgb(
         fract((hue_deg + JULIA_INTERIOR_HUE_OFFSET) / 360.0),
@@ -176,7 +197,10 @@ fn fs_julia(input: VsOut) -> @location(0) vec4<f32> {
         let nu = f32(esc) + 1.0 - log2(lz2);
         let t = sqrt(clamp(nu / f32(JULIA_MAX_ITER), 0.0, 1.0));
         let hh = fract(base_h + t * spread);
-        let vv = clamp((0.55 + t * 0.45) * brightness, 0.0, 1.0);
+        let value_curve = clamp(JULIA_VALUE_BASE + t * JULIA_VALUE_SPAN, 0.0, 1.0);
+        // Soft shoulder lift: 1 - (1 - v)^brightness, asymptotic to 1 so loud
+        // peaks brighten the palette without clipping the escape gradient.
+        let vv = clamp(1.0 - pow(max(1.0 - value_curve, 0.000001), brightness), 0.0, 1.0);
         col = julia_hsv2rgb(hh, JULIA_PALETTE_S, vv);
     }
 

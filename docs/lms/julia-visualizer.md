@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Implemented — mode 3 in `wasm/src/julia.wgsl` / `src/lib/visualizer/modes.ts`; visual parity is a manual browser check |
+| Status | Implemented — mode 3 in `wasm/src/julia.wgsl` / `src/lib/visualizer/modes.ts`; palette brightened vs source (see §2.3/§5.3); visual parity is a manual browser check |
 | Source effect | `~/vsc/audiovisualizer` (`audiovis/fractal_gpu.py`, `audiovis/fractal.py`, `audiovis/app.py`, `fractal_settings.json`) |
 | Player architecture | [`audio-player.md`](audio-player.md) (see §4.8 post-plan update) |
 | Date | 2026-12-16 |
@@ -67,14 +67,26 @@ path.)
 Escaped pixels use HSV with fixed saturation `s = 0.72`:
 
 ```
-base_hue = hue / 360                  // hue in degrees (wrapped)
-hh = fract(base_hue + t * spread)
-vv = clamp((0.55 + t * 0.45) * brightness, 0, 1)
-rgb = hsv2rgb(hh, 0.72, vv)
+base_hue    = hue / 360               // hue in degrees (wrapped)
+hh          = fract(base_hue + t * spread)
+value_curve = clamp(0.74 + t * 0.26, 0, 1)       // source: 0.55 + t * 0.45
+vv          = 1 - (1 - value_curve) ^ brightness // soft shoulder, never clips flat
+rgb         = hsv2rgb(hh, 0.72, vv)
 ```
 
+The source multiplied the value curve directly by `brightness` and clamped,
+which left early-escape background pixels at `0.55 * 0.82 ≈ 0.45` display
+sRGB (a dark olive/brown) and clipped the upper gradient at loud peaks. Player
+brightening: higher value floor/span (`0.74 + 0.26 * t`), higher base
+brightness, extra `level`/`bass` contributions, and the shoulder `1 - (1 - v)^k`
+which lifts toward 1 asymptotically (at `k = 1` it is the identity, at
+`k > 1` it brightens the floor e.g. `0.74 → 0.75` at idle `k = 1.02`,
+`0.74 → 0.88` at max `k = 1.60`) while preserving the `t` gradient and
+avoiding hard clipping.
+
 Interior pixels use a dark fill: HSV at `hue + 198°` (in degrees), `s = 0.85`,
-`v = 0.05`.
+`v = 0.07` (source `0.05`; slightly lifted so contrast holds against the
+brighter palette while staying dark).
 
 ## 3. Audio-reactive dynamics
 
@@ -120,7 +132,8 @@ stays for Mandelbulb. The base term keeps the set drifting slowly while idle.
 hue_deg    = 240 + time * 1.5 + bass * 140 - treble * 80   // degrees
 base_hue   = fract(hue_deg / 360)
 spread     = color_spread + treble * 0.15
-brightness = min(1.15, 0.82 + beat * 0.28 + treble * 0.12)
+brightness = min(1.60,
+    1.02 + beat * 0.30 + treble * 0.10 + level * 0.12 + bass * 0.06)
 ```
 
 The shader computes `hue_deg` directly from `time` and the engine-smoothed
@@ -128,8 +141,11 @@ The shader computes `hue_deg` directly from `time` and the engine-smoothed
 smoothed its hue toward the same target with factor `min(1, dt * 6)`. The
 wrapped `base_hue` feeds both the palette and the orbit `cycle` term; the
 interior hue uses `(hue_deg + 198°) mod 360`. `spread` is the palette hue
-sweep across `t`; `brightness` multiplies the escaped-pixel value before
-clamping.
+sweep across `t`; `brightness` is the exponent of the escaped-pixel value
+shoulder `1 - (1 - value_curve)^brightness` (§2.3). Source values were
+`min(1.15, 0.82 + beat * 0.28 + treble * 0.12)`; the player adds base
+brightness, a higher cap, and `level`/`bass` terms so quiet music stays vivid
+and beats still pop.
 
 ## 4. Tunables and defaults
 
@@ -155,6 +171,21 @@ of the file (e.g. `JULIA_MAX_ITER`, `JULIA_COLOR_SPREAD`, `JULIA_ORBIT_SPEED`,
 `JULIA_BASS_ZOOM`, `JULIA_RADIUS_SCALE`), so users can edit constants and
 rebuild the wasm. Audio-driven values (`c`, `grid`, `hue_deg`, `spread`,
 `brightness`) are derived in-shader from the shared uniform.
+
+Player brightness tunables (deviations from the source, all `JULIA_*`
+constants in `wasm/src/julia.wgsl`):
+
+| Constant | Default | Source | Role |
+|---|---:|---:|---|
+| `JULIA_VALUE_BASE` | 0.74 | 0.55 | Escaped palette value floor before shoulder lift |
+| `JULIA_VALUE_SPAN` | 0.26 | 0.45 | Value rise across `t` (tops out at 1.0) |
+| `JULIA_BRIGHTNESS_BASE` | 1.02 | 0.82 | Base shoulder exponent |
+| `JULIA_BRIGHTNESS_BEAT` | 0.30 | 0.28 | Beat contribution |
+| `JULIA_BRIGHTNESS_TREBLE` | 0.10 | 0.12 | Treble contribution |
+| `JULIA_BRIGHTNESS_LEVEL` | 0.12 | — | Overall level contribution |
+| `JULIA_BRIGHTNESS_BASS` | 0.06 | — | Bass contribution |
+| `JULIA_BRIGHTNESS_MAX` | 1.60 | 1.15 | Upper bound on shoulder exponent |
+| `JULIA_INTERIOR_V` | 0.07 | 0.05 | Dark interior value (kept dark for contrast) |
 
 ## 5. Integration in the wgpu player
 
@@ -208,7 +239,10 @@ to linear with the exact piecewise sRGB→linear transfer function, applies only
 the 0.5 s mode fade (`u.params.w`), and lets the GPU re-encode on write. Julia
 is the exception to the common `vignette → tonemap` tail used by modes 0–2:
 skipping tonemap and vignette preserves the source's contrast and palette
-look. Browser visual parity is a manual check.
+look. The brightening deviation is confined to the palette/value curve
+(§2.3, §3.3) — the sRGB transfer tail, fractal math, and audio mappings other
+than brightness are unchanged from the source. Browser visual parity is a
+manual check.
 
 ### 5.4 Mode wiring and UI
 
