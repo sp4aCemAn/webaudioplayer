@@ -27,7 +27,7 @@ interface WgpuCanvasProps {
 
 const ARIA_LABELS: Record<VisualizerModeId, string> = {
   0: "Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions",
-  1: "Audio-reactive WebGPU render of a neon warp tunnel with glowing rings and star streaks rushing into a vanishing point",
+  1: "Audio-reactive WebGPU render of a raymarched warp tunnel with glowing inward heat-map dents and flowing contour curves",
   2: "Audio-reactive WebGPU render of neon plasma with domain-warped noise",
   3: "Audio-reactive WebGPU render of a Julia set fractal",
 };

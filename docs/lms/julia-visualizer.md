@@ -26,7 +26,8 @@ fractal transposed from the local `audiovisualizer` Python project:
 
 In our player it is a fragment shader (`fs_julia`) rendered on the shared
 full-screen triangle into the existing WebGPU swapchain, using the shared
-320-byte uniform buffer. Source settings become shader constants at the top
+320-byte uniform buffer at the time of transposition (now 448 bytes after the
+Warp Tunnel Size/Sharpness extension; see [`warp-tunnel.md`](warp-tunnel.md)). Source settings become shader constants at the top
 of `wasm/src/julia.wgsl`; there is no settings panel or CPU auto-quality
 scaling.
 

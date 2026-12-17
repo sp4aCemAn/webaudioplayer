@@ -14,8 +14,9 @@ struct Uniforms {
     params: vec4<f32>,                  // offset 32, size 16: mode, beat, playing, mode_fade
     misc: vec4<f32>,                    // offset 48, size 16: x = ∫level dt, y = ∫mid dt
     spectrum: array<vec4<f32>, 16>,     // offset 64, size 256: 64 log bins
-    mode_params: array<vec4<f32>, 4>,   // offset 320, size 64: dev sliders per mode
-};                                      // total 384 bytes (16-byte aligned)
+    mode_params: array<vec4<f32>, 4>,   // offset 320, size 64: dev sliders 0..3 per mode
+    extra_params: array<vec4<f32>, 4>,  // offset 384, size 64: dev sliders 4..7 per mode
+};                                      // total 448 bytes (16-byte aligned)
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 

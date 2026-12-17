@@ -1,5 +1,13 @@
 # Audio player — local-only WMP-style player with audio-reactive WebGPU visualizers
 
+> **Post-plan update (2026-12-16):** the shared uniform buffer is now **448 bytes**
+> (16-byte aligned): `mode_params` stays at offset 320 and `extra_params` was
+> appended at offset 384 for dev sliders 4..7 (`set_dev_param(mode, index, value)`
+> accepts index 0..7). Mode 1 Warp Tunnel adds Size and Sharpness sliders; see
+> [`warp-tunnel.md`](warp-tunnel.md). References to a 320-byte uniform below are
+> preserved as historical plan context.
+
+
 | Field | Value |
 |---|---|
 | Status | Implemented — Phase 0 contracts, workstreams A–D, and coordinator integration merged on `main` |
