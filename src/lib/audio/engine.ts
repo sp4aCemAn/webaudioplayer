@@ -8,6 +8,7 @@ import {
   type AnalysisState,
 } from "./analysis";
 import { classifyAudioFile, fileKey, parseTrackName } from "./files";
+import { readFileMetadata, type TrackTags } from "./metadata";
 import { probeDurations } from "./probe";
 import { pickNext, pickPrev } from "./sequencer";
 import type {
@@ -185,6 +186,9 @@ export class AudioEngineImpl implements AudioEngine {
         url: URL.createObjectURL(file),
         title: parsed.title,
         artist: parsed.artist,
+        album: null,
+        year: null,
+        genre: null,
         duration: null,
         mimeType: file.type ?? "",
       };
@@ -222,6 +226,15 @@ export class AudioEngineImpl implements AudioEngine {
     probeDurations(added, (id, seconds) => {
       this.updateTrackDuration(id, seconds);
     });
+    for (const track of added) {
+      void readFileMetadata(track.file)
+        .then((tags) => {
+          this.updateTrackMetadata(track.id, tags);
+        })
+        .catch(() => {
+          // Tag extraction is best-effort; filename-derived values remain.
+        });
+    }
 
     return { added, skipped };
   };
@@ -924,6 +937,35 @@ export class AudioEngineImpl implements AudioEngine {
     nextTracks[index] = { ...this.tracks[index], duration: seconds };
     this.tracks = nextTracks;
     if (this.currentId === id) this.duration = seconds;
+    this.emit();
+  }
+
+  private updateTrackMetadata(id: string, tags: TrackTags): void {
+    const index = this.tracks.findIndex((track) => track.id === id);
+    if (index < 0) return; // Track was removed/cleared while tags were parsing.
+    const track = this.tracks[index];
+    const clean = (value: string | undefined): string | null => {
+      if (typeof value !== "string") return null;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    };
+    const title = clean(tags.title) ?? track.title;
+    const artist = clean(tags.artist) ?? track.artist;
+    const album = clean(tags.album) ?? track.album;
+    const year = clean(tags.year) ?? track.year;
+    const genre = clean(tags.genre) ?? track.genre;
+    if (
+      title === track.title &&
+      artist === track.artist &&
+      album === track.album &&
+      year === track.year &&
+      genre === track.genre
+    ) {
+      return;
+    }
+    const nextTracks = this.tracks.slice();
+    nextTracks[index] = { ...track, title, artist, album, year, genre };
+    this.tracks = nextTracks;
     this.emit();
   }
 
