@@ -1,335 +1,438 @@
-// Mode 1 — Warp Tunnel: a neon cyber tunnel flythrough rendered in polar
-// perspective. Concentric ring gates and segmented wall struts rush toward the
-// camera into a glowing vanishing point, with a star-streak field, angular
-// spectrum-lit wall panels and a restrained navy/cyan/blue/magenta/gold
-// palette. Idle playback keeps a calm slow drift.
+// Mode 1 — Warp Tunnel: an SDF raymarched tube whose wall is organically
+// warped inward/outward by a smooth Gaussian-blurred heat-map field driven by
+// the audio spectrum. The wall is shaded with a thermal palette and crossed by
+// flowing, anti-aliased contour/ridge curves. One sliders vector
+// (`u.mode_params[1]`) controls warp, heat scale, flow speed and curve gain.
 // Mode-private symbols use the TUNNEL_ / tunnel_ prefix.
 
 // ---------------------------------------------------------------------------
 // Tunables
 // ---------------------------------------------------------------------------
 
-// Perspective tunnel flow.
 const TUNNEL_TAU: f32 = 6.283185307179586;
-const TUNNEL_DEPTH_SCALE: f32 = 2.40;    // base depth scale (1/r -> ring coords)
-const TUNNEL_IDLE_SPEED: f32 = 0.55;     // calm idle drift (depth units / s)
-const TUNNEL_LEVEL_SPEED: f32 = 1.90;    // extra depth / unit of ∫level dt
-const TUNNEL_MID_SPEED: f32 = 0.70;      // extra depth / unit of ∫mid dt
-const TUNNEL_BASS_SCALE: f32 = 0.10;     // bass widens perspective (zoom rush)
-const TUNNEL_BEAT_SCALE: f32 = 0.22;     // beat zoom kick
 
-// Camera sway & roll.
-const TUNNEL_SWAY: f32 = 0.022;          // drifting centre offset (uv units)
+// --- Tube geometry & raymarch -------------------------------------------------
+const TUNNEL_R0: f32 = 1.0;              // Undeformed tube radius.
+const TUNNEL_MIN_RADIUS: f32 = 0.45;     // Safety floor for warped radius.
+const TUNNEL_WARP_AMP: f32 = 0.36;       // Radius displacement at heat=1, warp=1.
+const TUNNEL_HEAT_BIAS: f32 = 0.32;      // Heat value that leaves R = R0 (so +/-).
+const TUNNEL_HEAT_WARP_MAX: f32 = 1.25;  // Soft ceiling on heat driving radius.
+const TUNNEL_MAX_STEPS: i32 = 72;        // Sphere-trace step cap.
+const TUNNEL_MAX_DISTANCE: f32 = 16.0;   // Give up past this distance (far glow).
+const TUNNEL_STEP_SCALE: f32 = 0.75;     // Base step factor (scaled by warp Lipschitz).
+const TUNNEL_SURFACE_EPS: f32 = 0.0018;  // Hit threshold (scaled with distance).
+const TUNNEL_NORMAL_EPS: f32 = 0.0035;   // Tetrahedron normal offset.
+
+// --- Camera -------------------------------------------------------------------
+const TUNNEL_FOV_TAN: f32 = 0.58;        // tan(half vertical FOV).
+const TUNNEL_SWAY: f32 = 0.17;           // Camera drift off the tube axis.
 const TUNNEL_SWAY_SPEED_X: f32 = 0.31;
 const TUNNEL_SWAY_SPEED_Y: f32 = 0.23;
-const TUNNEL_ROLL: f32 = 0.035;          // subtle bank angle (radians)
+const TUNNEL_SWAY2: f32 = 0.055;
+const TUNNEL_ROLL: f32 = 0.045;          // Subtle bank angle (radians).
 const TUNNEL_ROLL_SPEED: f32 = 0.17;
 
-// Tunnel geometry.
-const TUNNEL_SECTORS: u32 = 24u;         // radial wall struts around the tunnel
-const TUNNEL_ANGLE_SAMPLES: u32 = 32u;   // smooth spectrum samples around the ring
-const TUNNEL_RING_WIDTH: f32 = 0.016;    // ring line half-width (depth cells)
-const TUNNEL_RING_GLOW: f32 = 0.070;     // ring halo falloff (depth cells)
-const TUNNEL_WALL_WIDTH: f32 = 0.016;    // strut half-width (sector cells)
-const TUNNEL_WALL_GLOW: f32 = 0.080;     // strut halo falloff (sector cells)
-const TUNNEL_MINOR_RING: f32 = 0.35;     // mid-cell ring brightness fraction
+// --- Flow speed (distance units / second) -------------------------------------
+const TUNNEL_IDLE_SPEED: f32 = 0.85;     // Calm idle crawl along the tube.
+const TUNNEL_LEVEL_SPEED: f32 = 2.30;    // Flow from ∫level dt.
+const TUNNEL_MID_SPEED: f32 = 0.85;      // Flow from ∫mid dt.
 
-// Core / vanishing point.
-const TUNNEL_CORE_FADE_START: f32 = 0.12; // walls start fading near centre
-const TUNNEL_CORE_FADE_END: f32 = 0.48;   // walls fully gone inside core
-const TUNNEL_CORE_WHITE: f32 = 0.85;      // hot centre white falloff gain
-const TUNNEL_CORE_WHITE_FALLOFF: f32 = 24.0;
-const TUNNEL_CORE_HALO: f32 = 0.32;       // wide tinted halo gain
-const TUNNEL_CORE_HALO_FALLOFF: f32 = 6.5;
-const TUNNEL_CORE_BASE: f32 = 0.55;       // idle core brightness
-const TUNNEL_CORE_LEVEL: f32 = 0.28;
-const TUNNEL_CORE_BASS: f32 = 0.30;
-const TUNNEL_CORE_BEAT: f32 = 0.45;
-const TUNNEL_FLARE_Y: f32 = 70.0;         // horizontal anamorphic flare falloff
-const TUNNEL_FLARE_X: f32 = 3.0;
-const TUNNEL_FLARE_GAIN: f32 = 0.22;
+// --- Heat / deformation field -------------------------------------------------
+const TUNNEL_HEAT_PERIOD: f32 = 4.0;     // Axial repeat length of the heat field.
+const TUNNEL_HEAT_BASE: f32 = 0.09;      // Soft background level under the lobes.
+const TUNNEL_LOBE_SIGMA_A: f32 = 0.065;  // Lobe angular sigma (turns).
+const TUNNEL_LOBE_SIGMA_Z: f32 = 0.60;   // Lobe axial sigma (world units).
+const TUNNEL_LOBE_GAIN: f32 = 1.45;      // Lobe sum gain.
+const TUNNEL_LOBE_DRIFT_A: f32 = 0.028;  // Angular drift per lobe (turns / s).
+const TUNNEL_LOBE_DRIFT_Z: f32 = 0.070;  // Axial drift per lobe (periods / s).
+const TUNNEL_BASS_WARP: f32 = 0.55;      // Bass widens warped radius.
+const TUNNEL_BEAT_WARP: f32 = 0.75;      // Beat pulse widens warped radius.
+const TUNNEL_BASS_HEAT: f32 = 0.22;      // Bass lifts field magnitude.
+const TUNNEL_BEAT_HEAT: f32 = 0.30;      // Beat lifts field magnitude.
+const TUNNEL_SPEC_DEPTH: u32 = 32u;      // Angular spectrum samples (2 bins each).
 
-// Wall / ring lighting.
-const TUNNEL_RING_GAIN: f32 = 0.85;
-const TUNNEL_WALL_GAIN: f32 = 0.55;
-const TUNNEL_PANEL_GAIN: f32 = 0.085;
-const TUNNEL_PANEL_BASE: f32 = 0.018;
-const TUNNEL_SPEC_GAIN: f32 = 0.55;      // angular spectrum brightness modulation
-const TUNNEL_BASS_LIGHT: f32 = 0.65;     // bass wall/ring pulse
-const TUNNEL_BEAT_LIGHT: f32 = 0.90;     // beat wall/ring flash
-const TUNNEL_EDGE_SHADE: f32 = 0.20;     // panel recess falloff (cell units)
-const TUNNEL_HUE_DRIFT: f32 = 0.015;     // slow palette drift (turns / s)
+// --- Crawling curves ----------------------------------------------------------
+const TUNNEL_CURVE_BANDS: f32 = 6.0;     // Contour lines per unit of heat.
+const TUNNEL_CURVE_ANG: f32 = 7.0;       // Primary angular line count (integer).
+const TUNNEL_CURVE_TWIST: f32 = 1.80;    // Helical twist along z (phase / unit).
+const TUNNEL_CURVE_FLOW: f32 = 0.90;     // Extra crawl rate of curves (phase / s).
+const TUNNEL_CURVE2_ANG: f32 = 11.0;     // Secondary angular line count (integer).
+const TUNNEL_CURVE2_Z: f32 = 3.20;       // Secondary axial twist (phase / unit / heat scale).
+const TUNNEL_CURVE_WIDTH: f32 = 0.018;   // Primary line half-width (phase units).
+const TUNNEL_CURVE_WIDTH2: f32 = 0.012;  // Secondary line half-width.
+const TUNNEL_CURVE_GAIN: f32 = 1.55;     // Primary curve brightness.
+const TUNNEL_CURVE_GAIN2: f32 = 0.70;    // Secondary curve brightness.
+const TUNNEL_CURVE_TREBLE: f32 = 0.55;   // Treble boosts curve glow.
 
-// Star streak field.
-const TUNNEL_STAR_ANG: u32 = 28u;        // angular cells (wraps seamlessly)
-const TUNNEL_STAR_DEPTH0: f32 = 3.0;     // near layer depth density
-const TUNNEL_STAR_DEPTH1: f32 = 5.5;     // far layer depth density
-const TUNNEL_STAR_WIDTH: f32 = 0.085;    // star half-width (angle cells)
-const TUNNEL_STAR_LENGTH: f32 = 0.42;    // star half-length (depth cells)
-const TUNNEL_STAR_THRESHOLD: f32 = 0.80; // cell occupancy threshold
-const TUNNEL_STAR_GAIN: f32 = 0.55;
-const TUNNEL_STAR_BASE: f32 = 0.38;      // idle star brightness
-const TUNNEL_STAR_LEVEL: f32 = 0.30;
-const TUNNEL_STAR_TREBLE: f32 = 0.75;
-const TUNNEL_STAR_BEAT: f32 = 0.35;
-const TUNNEL_STAR_TREBLE_LENGTH: f32 = 0.9; // treble stretches radial streaks
-const TUNNEL_STAR_CORE_FADE_START: f32 = 0.10;
-const TUNNEL_STAR_CORE_FADE_END: f32 = 0.32;
+// --- Lighting / palette -------------------------------------------------------
+const TUNNEL_LIGHT1: vec3<f32> = vec3<f32>(0.35, 0.55, -0.75);
+const TUNNEL_LIGHT2: vec3<f32> = vec3<f32>(-0.55, -0.25, -0.80);
+const TUNNEL_H_DEEP: vec3<f32> = vec3<f32>(0.012, 0.014, 0.065);
+const TUNNEL_H_BLUE: vec3<f32> = vec3<f32>(0.030, 0.220, 0.720);
+const TUNNEL_H_TEAL: vec3<f32> = vec3<f32>(0.040, 0.720, 0.860);
+const TUNNEL_H_MAGENTA: vec3<f32> = vec3<f32>(0.820, 0.160, 0.720);
+const TUNNEL_H_ORANGE: vec3<f32> = vec3<f32>(1.000, 0.440, 0.140);
+const TUNNEL_H_WHITE: vec3<f32> = vec3<f32>(1.000, 0.950, 0.860);
+const TUNNEL_CYAN_LINE: vec3<f32> = vec3<f32>(0.35, 0.95, 1.00);
+const TUNNEL_MAGENTA_LINE: vec3<f32> = vec3<f32>(1.00, 0.35, 0.85);
 
-// Palette & finishing.
-const TUNNEL_CYAN: vec3<f32> = vec3<f32>(0.10, 0.78, 1.00);
-const TUNNEL_BLUE: vec3<f32> = vec3<f32>(0.16, 0.34, 1.00);
-const TUNNEL_MAGENTA: vec3<f32> = vec3<f32>(0.95, 0.22, 0.80);
-const TUNNEL_GOLD: vec3<f32> = vec3<f32>(1.00, 0.68, 0.22);
-const TUNNEL_WHITE: vec3<f32> = vec3<f32>(0.86, 0.96, 1.00);
-const TUNNEL_BG_GLOW: vec3<f32> = vec3<f32>(0.025, 0.055, 0.14);
+// --- Atmosphere / finishing ---------------------------------------------------
+const TUNNEL_BG_GLOW: vec3<f32> = vec3<f32>(0.020, 0.045, 0.120);
+const TUNNEL_FAR_CORE_FALLOFF: f32 = 180.0;
+const TUNNEL_FAR_HALO_FALLOFF: f32 = 42.0;
+const TUNNEL_FOG_DENSITY: f32 = 0.050;
+const TUNNEL_FOG_COLOR: vec3<f32> = vec3<f32>(0.010, 0.016, 0.048);
 const TUNNEL_VIGNETTE_STRENGTH: f32 = 0.42;
+
+// ---------------------------------------------------------------------------
+// Shared per-frame context
+// ---------------------------------------------------------------------------
+
+struct TunnelCtx {
+    t: f32,          // Raw time.
+    td: f32,         // Time scaled by speed (internal drift).
+    flow: f32,       // Spatial scroll along z (already includes speed).
+    warp: f32,       // 0..2 slider.
+    heat_scale: f32, // 0.05..3 slider.
+    curves: f32,     // 0..2 slider.
+    level: f32,      // Gated audio bands (0 when idle).
+    bass: f32,
+    mid: f32,
+    treble: f32,
+    beat: f32,
+    live: f32,       // Playback gate 0..1.
+};
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Cyclic accent palette: cyan -> electric blue -> magenta -> gold -> cyan.
-fn tunnel_tint(h: f32) -> vec3<f32> {
-    let t = fract(h);
-    var c = mix(TUNNEL_CYAN, TUNNEL_BLUE, smoothstep(0.00, 0.30, t));
-    c = mix(c, TUNNEL_MAGENTA, smoothstep(0.30, 0.62, t));
-    c = mix(c, TUNNEL_GOLD, smoothstep(0.62, 0.86, t));
-    c = mix(c, TUNNEL_CYAN, smoothstep(0.86, 1.00, t));
-    return c;
+/// Replace non-finite slider values with a sane fallback.
+fn tunnel_sane(v: f32, fallback: f32) -> f32 {
+    return select(fallback, v, v == v && abs(v) < 1e20);
 }
 
-/// One smoothed angular spectrum sample (32 samples across the 64 log bins).
+/// Smoothed angular spectrum sample (32 samples across the 64 log bins).
 fn tunnel_spec_sample(sample: u32) -> f32 {
-    let i = min(sample, TUNNEL_ANGLE_SAMPLES - 1u);
+    let i = min(sample, TUNNEL_SPEC_DEPTH - 1u);
     let center = i * 2u;
     let lo = select(center - 1u, 0u, center == 0u);
     let hi = min(center + 1u, 63u);
     return 0.25 * spectrum_bin(lo) + 0.5 * spectrum_bin(center) + 0.25 * spectrum_bin(hi);
 }
 
-/// Smoothly interpolated, periodic angular spectrum around the tunnel.
-fn tunnel_spectrum_angle(angle_frac: f32) -> f32 {
-    let pos = fract(angle_frac) * f32(TUNNEL_ANGLE_SAMPLES);
-    let i0 = u32(floor(pos)) % TUNNEL_ANGLE_SAMPLES;
-    let i1 = (i0 + 1u) % TUNNEL_ANGLE_SAMPLES;
+/// Smoothly interpolated periodic angular spectrum (angle in turns).
+fn tunnel_spec_angle(angle_frac: f32) -> f32 {
+    let pos = fract(angle_frac) * f32(TUNNEL_SPEC_DEPTH);
+    let i0 = u32(floor(pos)) % TUNNEL_SPEC_DEPTH;
+    let i1 = (i0 + 1u) % TUNNEL_SPEC_DEPTH;
     let ft = fract(pos);
     let s = ft * ft * (3.0 - 2.0 * ft);
     return mix(tunnel_spec_sample(i0), tunnel_spec_sample(i1), s);
 }
 
-/// Anti-aliased line coverage from a cell-space distance and its pixel half-
-/// footprint `aa`. Never thinner than one pixel so far lines stay visible.
-fn tunnel_line(dist: f32, half_width: f32, aa: f32) -> f32 {
-    let w = max(half_width, aa);
-    let edge = max(aa, 1e-5);
-    return 1.0 - smoothstep(w - edge, w + edge, dist);
+/// One Gaussian heat lobe wrapped around the tube (angle in turns, `uz` in
+/// axial period units). Amplitude follows the angular spectrum at the lobe.
+fn tunnel_lobe(
+    a: f32,
+    uz: f32,
+    td: f32,
+    ca: f32,
+    cz: f32,
+    drift: f32,
+    amp: f32,
+    sa: f32,
+    sz: f32,
+    period_z: f32,
+    live: f32,
+) -> f32 {
+    let ca_w = fract(ca + TUNNEL_LOBE_DRIFT_A * td * drift);
+    let cz_w = fract(cz + TUNNEL_LOBE_DRIFT_Z * td * drift);
+    let da = fract(a - ca_w + 0.5) - 0.5;
+    let dz = (fract(uz - cz_w + 0.5) - 0.5) * period_z;
+    let spec = mix(0.45, tunnel_spec_angle(ca_w), live);
+    let g = exp(-(da * da) / (sa * sa) - (dz * dz) / (sz * sz));
+    return amp * spec * g;
 }
 
-/// One layer of radially stretched star streaks in polar unwrapped space.
-/// `fw_u` / `fw_z` are analytic per-pixel footprints in angle/depth units
-/// (seam-free at the angle wrap).
-fn tunnel_star_layer(
-    angle_frac: f32,
-    z: f32,
-    t: f32,
-    fw_u: f32,
-    fw_z: f32,
-    depth_density: f32,
-    layer_seed: f32,
-    streak_len: f32,
-) -> vec3<f32> {
-    let su = angle_frac * f32(TUNNEL_STAR_ANG);
-    let sv = z * depth_density + layer_seed * 13.7;
-    let cu = floor(su);
-    let cv = floor(sv);
-    let cell = vec2<f32>(cu % f32(TUNNEL_STAR_ANG), cv);
-    let seed = hash21(cell + vec2<f32>(layer_seed * 17.0, layer_seed * 29.0));
-    let present = step(TUNNEL_STAR_THRESHOLD, seed);
-    let r1 = hash21(cell * 1.371 + vec2<f32>(5.3, 9.1) + layer_seed);
-    let r2 = hash21(cell * 0.731 + vec2<f32>(2.9, 7.7) + layer_seed);
+/// Smooth Gaussian-blurred heat field wrapped around the tube (roughly 0..1).
+/// `a` is angle in turns, `z_raw` is world-space z along the tube.
+fn tunnel_heat(a: f32, z_raw: f32, ctx: TunnelCtx) -> f32 {
+    let hs = ctx.heat_scale;
+    let zs = z_raw + ctx.flow;
+    let uz = zs * hs / TUNNEL_HEAT_PERIOD;
+    let period_z = TUNNEL_HEAT_PERIOD / hs;
+    // Heat scale compresses the blobs sub-linearly so extreme settings stay
+    // smooth enough for sphere tracing.
+    let inv_sc = 1.0 / pow(max(hs, 1.0), 0.35);
+    let sa = TUNNEL_LOBE_SIGMA_A * inv_sc;
+    let sz = TUNNEL_LOBE_SIGMA_Z * inv_sc;
 
-    let px = 0.25 + 0.50 * r1;
-    let py = 0.20 + 0.60 * r2;
-    let du = fract(su) - px;
-    let dv = fract(sv) - py;
+    // Keep the lobe sum comparable when low heat scale widens/overlaps them.
+    let norm = clamp(sqrt(hs), 0.35, 1.0);
+    var h = 0.0;
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.06, 0.12, 0.90, 0.85, sa, sz, period_z, ctx.live);
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.22, 0.56, -0.70, 0.70, sa, sz, period_z, ctx.live);
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.41, 0.31, 1.20, 0.80, sa, sz, period_z, ctx.live);
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.57, 0.78, -1.00, 0.72, sa, sz, period_z, ctx.live);
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.73, 0.44, 0.60, 0.82, sa, sz, period_z, ctx.live);
+    h = h + tunnel_lobe(a, uz, ctx.td, 0.90, 0.90, -1.30, 0.66, sa, sz, period_z, ctx.live);
+    h = h * norm * TUNNEL_LOBE_GAIN;
 
-    let sw = TUNNEL_STAR_WIDTH;
-    let sl = TUNNEL_STAR_LENGTH * streak_len;
-    let dd = vec2<f32>(du / sw, dv / sl);
-    let d2 = dot(dd, dd);
+    // Gentle seamless sine octaves (integer angular frequencies).
+    let wave = 0.045 * sin(TUNNEL_TAU * a * 2.0 + zs * 0.95 * hs + ctx.td * 0.35)
+        + 0.030 * sin(TUNNEL_TAU * a * 3.0 - zs * 1.35 * hs + ctx.td * 0.22 + 1.7)
+        + 0.035 * sin(TUNNEL_TAU * a * 1.0 + zs * 0.55 * hs - ctx.td * 0.28 + 0.6);
+    h = h + TUNNEL_HEAT_BASE + wave * (0.85 + 0.5 * ctx.live);
 
-    // Fade stars out before the pixel footprint exceeds their size.
-    let fw = length(vec2<f32>(fw_u / sw, fw_z * depth_density / sl));
-    let fade = 1.0 - smoothstep(0.35, 1.10, fw);
-    let core = exp(-d2 * 2.5);
-    let bright = clamp((seed - TUNNEL_STAR_THRESHOLD) / (1.0 - TUNNEL_STAR_THRESHOLD), 0.0, 1.0);
-    let twinkle = 0.65 + 0.35 * sin(t * (1.2 + 2.4 * r1) + seed * 43.0);
-    let tint = mix(TUNNEL_WHITE, tunnel_tint(seed * 3.7 + 0.08), 0.55);
-    return tint * (core * fade * present * bright * twinkle);
+    let boost = 1.0 + TUNNEL_BASS_HEAT * ctx.bass + TUNNEL_BEAT_HEAT * ctx.beat;
+    return max(h * boost, 0.0);
+}
+
+/// Signed distance-ish field inside the tube: positive inside, shrinks to zero
+/// at the warped wall. Warping is radial: R(theta, z) - r.
+fn tunnel_map(p: vec3<f32>, ctx: TunnelCtx) -> f32 {
+    let r = max(length(p.xy), 1e-4);
+    if (ctx.warp <= 0.0001) {
+        return TUNNEL_R0 - r;
+    }
+    let a = atan2(p.y, p.x) / TUNNEL_TAU + 0.5;
+    let heat = min(tunnel_heat(a, p.z, ctx), TUNNEL_HEAT_WARP_MAX);
+    let pulse = 1.0 + TUNNEL_BASS_WARP * ctx.bass + TUNNEL_BEAT_WARP * ctx.beat;
+    let radius = TUNNEL_R0 + ctx.warp * (heat - TUNNEL_HEAT_BIAS) * TUNNEL_WARP_AMP * pulse;
+    return max(radius, TUNNEL_MIN_RADIUS) - r;
+}
+
+/// Sphere-trace from `ro` along normalised `rd`. Returns hit distance or -1.0.
+fn tunnel_raymarch(ro: vec3<f32>, rd: vec3<f32>, ctx: TunnelCtx) -> f32 {
+    // Conservative Lipschitz shrink: higher warp / heat scale steepens the field.
+    let lip = 1.0 + ctx.warp * (0.50 + 0.22 * ctx.heat_scale);
+    let step_scale = TUNNEL_STEP_SCALE / lip;
+    var t = 0.0;
+    for (var i = 0; i < TUNNEL_MAX_STEPS; i = i + 1) {
+        let p = ro + rd * t;
+        let d = tunnel_map(p, ctx);
+        let eps = TUNNEL_SURFACE_EPS * (0.6 + 0.10 * t);
+        if (d < eps) {
+            return t;
+        }
+        // Distance-growing minimum step prevents grazing rays from crawling
+        // forever; the smooth tube tolerates the tiny overshoot.
+        t = t + max(d * step_scale, 0.004 + 0.003 * t);
+        if (t > TUNNEL_MAX_DISTANCE) {
+            break;
+        }
+    }
+    return -1.0;
+}
+
+/// Inward-facing surface normal from the SDF gradient (tetrahedron technique).
+fn tunnel_normal(p: vec3<f32>, ctx: TunnelCtx) -> vec3<f32> {
+    let h = TUNNEL_NORMAL_EPS;
+    let k = vec2<f32>(1.0, -1.0);
+    let g = k.xyy * tunnel_map(p + k.xyy * h, ctx)
+        + k.yyx * tunnel_map(p + k.yyx * h, ctx)
+        + k.yxy * tunnel_map(p + k.yxy * h, ctx)
+        + k.xxx * tunnel_map(p + k.xxx * h, ctx);
+    let len = length(g);
+    return select(vec3<f32>(0.0, 0.0, 1.0), g / max(len, 1e-5), len > 1e-6);
+}
+
+/// Thermal heat-map palette: deep blue -> blue -> cyan/teal -> magenta ->
+/// orange -> white-hot.
+fn tunnel_heat_palette(h: f32) -> vec3<f32> {
+    let x = clamp(h, 0.0, 1.0);
+    var c = mix(TUNNEL_H_DEEP, TUNNEL_H_BLUE, smoothstep(0.00, 0.24, x));
+    c = mix(c, TUNNEL_H_TEAL, smoothstep(0.20, 0.46, x));
+    c = mix(c, TUNNEL_H_MAGENTA, smoothstep(0.44, 0.68, x));
+    c = mix(c, TUNNEL_H_ORANGE, smoothstep(0.66, 0.86, x));
+    c = mix(c, TUNNEL_H_WHITE, smoothstep(0.84, 1.00, x));
+    return c;
+}
+
+/// Primary crawling contour phase (iso-lines of the heat field with a helical
+/// twist). Integer angular multiples keep the seam at a = 0/1 invisible.
+fn tunnel_phase1(a: f32, zs: f32, heat: f32, td: f32) -> f32 {
+    return heat * TUNNEL_CURVE_BANDS
+        + a * TUNNEL_CURVE_ANG
+        + zs * TUNNEL_CURVE_TWIST
+        - td * TUNNEL_CURVE_FLOW;
+}
+
+/// Fainter secondary family of helical ridge lines.
+fn tunnel_phase2(a: f32, zs: f32, heat: f32, td: f32, hs: f32) -> f32 {
+    return heat * (TUNNEL_CURVE_BANDS * 0.55)
+        - a * TUNNEL_CURVE2_ANG
+        + zs * TUNNEL_CURVE2_Z * hs
+        + td * TUNNEL_CURVE_FLOW * 0.7;
+}
+
+/// Anti-aliased line coverage in phase space with analytic footprint `aa`
+/// (half pixel footprint in phase units). Fades gracefully once under-sampled.
+fn tunnel_curve_line(phase: f32, half_width: f32, aa: f32) -> f32 {
+    let d = abs(fract(phase + 0.5) - 0.5);
+    let w = max(half_width, aa * 0.7);
+    let e = max(aa, 1e-4);
+    let cover = 1.0 - smoothstep(w - e, w + e, d);
+    let halo = exp(-(d * d) / (half_width * half_width * 7.0));
+    let ratio = aa / max(half_width, 1e-4);
+    let fade = 1.0 / (1.0 + ratio * ratio * 1.5);
+    return (cover + 0.25 * halo) * fade;
 }
 
 // ---------------------------------------------------------------------------
-// Fragment
+// Fragment (entry point: fs_tunnel)
 // ---------------------------------------------------------------------------
 
 @fragment
 fn fs_tunnel(input: VsOut) -> @location(0) vec4<f32> {
     let aspect = max(u.resolution.x / max(u.resolution.y, 1.0), 0.0001);
-    // One pixel in aspect-corrected uv units (q.y spans -0.5..0.5).
     let px = max(1.0 / max(u.resolution.y, 1.0), 1e-5);
-
     let t = u.time;
-    let level = clamp(u.audio.x, 0.0, 1.0);
-    let bass = clamp(u.audio.y, 0.0, 1.0);
-    let mid = clamp(u.audio.z, 0.0, 1.0);
-    let treble = clamp(u.audio.w, 0.0, 1.0);
-    let beat = clamp(u.params.y, 0.0, 1.0);
-    let playing = clamp(u.params.z, 0.0, 1.0);
 
-    // Audio terms are gated by playback so the tunnel rests calmly when idle.
-    let live = playing;
-    let level_l = level * live;
-    let bass_l = bass * live;
-    let mid_l = mid * live;
-    let treble_l = treble * live;
-    let beat_l = beat * live;
+    // --- Audio (gated by playback so idle rests calmly) ---------------------
+    let live = clamp(u.params.z, 0.0, 1.0);
+    let level_l = clamp(u.audio.x, 0.0, 1.0) * live;
+    let bass_l = clamp(u.audio.y, 0.0, 1.0) * live;
+    let mid_l = clamp(u.audio.z, 0.0, 1.0) * live;
+    let treble_l = clamp(u.audio.w, 0.0, 1.0) * live;
+    let beat_l = clamp(u.params.y, 0.0, 1.0) * live;
 
-    // --- Camera & polar tunnel coordinates ---------------------------------
+    // --- Dev sliders (u.mode_params[1]: warp, heat scale, speed, curves) ----
+    let mp = u.mode_params[1];
+    let warp = clamp(tunnel_sane(mp.x, 1.0), 0.0, 2.0);
+    let heat_scale = clamp(tunnel_sane(mp.y, 1.0), 0.05, 3.0);
+    let speed = clamp(tunnel_sane(mp.z, 1.0), 0.0, 3.0);
+    let curves = clamp(tunnel_sane(mp.w, 1.0), 0.0, 2.0);
+
+    // Smooth monotonic scroll along the tube (idle drift + ∫level + ∫mid).
+    let flow = (t * TUNNEL_IDLE_SPEED
+        + (u.misc.x * TUNNEL_LEVEL_SPEED + u.misc.y * TUNNEL_MID_SPEED) * live) * speed;
+
+    var ctx: TunnelCtx;
+    ctx.t = t;
+    ctx.td = t * speed;
+    ctx.flow = flow;
+    ctx.warp = warp;
+    ctx.heat_scale = heat_scale;
+    ctx.curves = curves;
+    ctx.level = level_l;
+    ctx.bass = bass_l;
+    ctx.mid = mid_l;
+    ctx.treble = treble_l;
+    ctx.beat = beat_l;
+    ctx.live = live;
+
+    // --- Camera inside the tube --------------------------------------------
+    let sway = vec3<f32>(
+        sin(t * TUNNEL_SWAY_SPEED_X) * TUNNEL_SWAY
+            + sin(t * TUNNEL_SWAY_SPEED_Y * 0.55 + 1.3) * TUNNEL_SWAY2,
+        cos(t * TUNNEL_SWAY_SPEED_Y) * TUNNEL_SWAY * 0.8,
+        0.0,
+    );
+    let ro = sway;
+
     var q = vec2<f32>((input.uv.x - 0.5) * aspect, input.uv.y - 0.5);
-    q = q - vec2<f32>(
-        sin(t * TUNNEL_SWAY_SPEED_X),
-        cos(t * TUNNEL_SWAY_SPEED_Y),
-    ) * TUNNEL_SWAY;
     let roll = TUNNEL_ROLL * sin(t * TUNNEL_ROLL_SPEED);
     let cr = cos(roll);
     let sr = sin(roll);
     q = vec2<f32>(q.x * cr - q.y * sr, q.x * sr + q.y * cr);
+    let rd = normalize(vec3<f32>(
+        q.x * 2.0 * TUNNEL_FOV_TAN,
+        q.y * 2.0 * TUNNEL_FOV_TAN,
+        1.0,
+    ));
 
-    let r = max(length(q), 0.03);
-    // angle in turns, 0..1 with the seam behind the camera -x axis.
-    let angle_frac = fract(atan2(q.y, q.x) / TUNNEL_TAU + 0.5);
-
-    // Analytic pixel footprints (seam-free, no derivative divergence at atan).
-    let fw_angle = px / (r * TUNNEL_TAU);
-    let fw_r = px;
-
-    // --- Depth flow --------------------------------------------------------
-    let depth_scale = TUNNEL_DEPTH_SCALE
-        * (1.0 + TUNNEL_BASS_SCALE * bass_l + TUNNEL_BEAT_SCALE * beat_l);
-    // Smooth monotonic flow: idle drift plus ∫level and ∫mid from u.misc.
-    let advance = t * TUNNEL_IDLE_SPEED
-        + u.misc.x * TUNNEL_LEVEL_SPEED
-        + u.misc.y * TUNNEL_MID_SPEED;
-    let z = depth_scale / r + advance;
-
-    // Depth and angular cell derivatives (for anti-aliasing / moire fade).
-    let fw_z = depth_scale * fw_r * 1.25 / max(r * r, 0.0015);
-    let su = angle_frac * f32(TUNNEL_SECTORS);
-    let fw_su = fw_angle * f32(TUNNEL_SECTORS);
-    let fw_star_u = fw_angle * f32(TUNNEL_STAR_ANG);
-
-    let ring_fade = 1.0 - smoothstep(0.25, 0.65, fw_z);
-    let wall_fade = 1.0 - smoothstep(0.25, 0.65, fw_su);
-    let core_fade = smoothstep(TUNNEL_CORE_FADE_START, TUNNEL_CORE_FADE_END, r);
-
-    // --- Angular spectrum --------------------------------------------------
-    let spec_a = tunnel_spectrum_angle(angle_frac);
-    let spec_bright = 1.0 + TUNNEL_SPEC_GAIN * spec_a * live;
-
-    // --- Backdrop ----------------------------------------------------------
-    let beat_glow = 1.0 + 0.9 * beat_l + 0.35 * level_l;
-    var col = backdrop(input.uv, aspect, TUNNEL_BG_GLOW * beat_glow);
-
-    // --- Tunnel walls ------------------------------------------------------
-    let hue_base = angle_frac + t * TUNNEL_HUE_DRIFT + spec_a * 0.18 * live;
-    let wall_tint = tunnel_tint(hue_base);
-    let ring_tint = tunnel_tint(angle_frac * 0.5 + 0.12 + t * TUNNEL_HUE_DRIFT * 1.3
-        + spec_a * 0.24 * live);
-
-    // Panel grid in (depth cell, sector cell) space.
-    let fz = fract(z);
-    let dz_edge = min(fz, 1.0 - fz);
-    let fs = fract(su);
-    let ds_edge = min(fs, 1.0 - fs);
-    let cell_z = floor(z);
-    let sector = u32(floor(su) % f32(TUNNEL_SECTORS));
-
-    let edge_shade = smoothstep(0.0, TUNNEL_EDGE_SHADE, dz_edge)
-        * smoothstep(0.0, TUNNEL_EDGE_SHADE, ds_edge);
-    let cell_hash = hash21(vec2<f32>(f32(sector), cell_z % 64.0) + vec2<f32>(3.1, 7.7));
-    let shimmer = 0.5 + 0.5 * sin(t * 1.3 + cell_hash * TUNNEL_TAU + cell_z * 0.7);
-
-    let light_pulse = 1.0 + TUNNEL_BASS_LIGHT * bass_l + TUNNEL_BEAT_LIGHT * beat_l;
-
-    // Recessed panel fill, tinted and lit by the angular spectrum.
-    let panel_fill = mix(TUNNEL_PANEL_BASE, TUNNEL_PANEL_GAIN, spec_a * 0.85)
-        * (0.55 + 0.45 * cell_hash * spec_a + 0.20 * shimmer);
-    col = col + wall_tint * edge_shade * panel_fill * spec_bright * light_pulse
-        * core_fade * ring_fade * wall_fade;
-
-    // Subtle panel light bar across the middle of each depth cell.
-    let bar_d = abs(fz - 0.5);
-    let bar = exp(-bar_d / 0.040) * (1.0 - smoothstep(0.25, 0.65, fw_z));
-    col = col + wall_tint * bar * edge_shade
-        * (0.035 + 0.075 * spec_a) * (1.0 + 0.5 * beat_l)
-        * core_fade * ring_fade * wall_fade;
-
-    // Ring gates: primary at cell boundaries, dimmer mid-cell rings.
-    let primary = tunnel_line(dz_edge, TUNNEL_RING_WIDTH, 0.5 * fw_z);
-    let mid_d = abs(fz - 0.5);
-    let minor = tunnel_line(mid_d, TUNNEL_RING_WIDTH * 0.65, 0.5 * fw_z)
-        * TUNNEL_MINOR_RING;
-
-    let ring_line = (primary + minor) * ring_fade;
-    let ring_glow = (exp(-dz_edge / TUNNEL_RING_GLOW)
-        + TUNNEL_MINOR_RING * exp(-mid_d / TUNNEL_RING_GLOW) * 0.7)
-        * ring_fade;
-    let ring_gain = TUNNEL_RING_GAIN * (0.72 + 0.28 * spec_a) * spec_bright * light_pulse;
-    let ring_col = mix(ring_tint, TUNNEL_WHITE, 0.20 + 0.25 * beat_l);
-    col = col + ring_col * (ring_line * 0.95 + ring_glow * 0.22) * ring_gain
-        * core_fade * wall_fade;
-
-    // Radial wall struts.
-    let wall_line = tunnel_line(ds_edge, TUNNEL_WALL_WIDTH, 0.5 * fw_su) * wall_fade;
-    let wall_glow = exp(-ds_edge / TUNNEL_WALL_GLOW) * wall_fade;
-    let wall_gain = TUNNEL_WALL_GAIN * (0.55 + 0.65 * spec_a) * spec_bright * light_pulse;
-    col = col + wall_tint * (wall_line * 0.85 + wall_glow * 0.16) * wall_gain
-        * core_fade * ring_fade;
-
-    // --- Star streaks ------------------------------------------------------
-    let star_core_fade = smoothstep(
-        TUNNEL_STAR_CORE_FADE_START,
-        TUNNEL_STAR_CORE_FADE_END,
-        r,
+    // --- Far-end glow & backdrop -------------------------------------------
+    let bg_gain = 1.0 + 0.5 * beat_l + 0.3 * level_l;
+    let bg = backdrop(input.uv, aspect, TUNNEL_BG_GLOW * bg_gain);
+    let ang = length(rd.xy) / max(rd.z, 0.05);
+    let core = exp(-ang * ang * TUNNEL_FAR_CORE_FALLOFF);
+    let halo = exp(-ang * ang * TUNNEL_FAR_HALO_FALLOFF);
+    let glow_gain = 0.55 + 0.30 * level_l + 0.45 * bass_l + 0.65 * beat_l + 0.15 * mid_l;
+    let glow_tint = mix(
+        TUNNEL_H_TEAL,
+        TUNNEL_H_MAGENTA,
+        0.25 + 0.20 * sin(t * 0.23 + 0.7),
     );
-    let streak_len = 1.0 + TUNNEL_STAR_TREBLE_LENGTH * treble_l;
-    var stars = tunnel_star_layer(
-        angle_frac, z, t, fw_star_u, fw_z, TUNNEL_STAR_DEPTH0, 1.0, streak_len,
-    );
-    stars = stars + tunnel_star_layer(
-        angle_frac, z, t, fw_star_u, fw_z, TUNNEL_STAR_DEPTH1, 2.0, streak_len,
-    );
-    let star_gain = TUNNEL_STAR_GAIN * (TUNNEL_STAR_BASE
-        + TUNNEL_STAR_LEVEL * level_l
-        + TUNNEL_STAR_TREBLE * treble_l
-        + TUNNEL_STAR_BEAT * beat_l);
-    col = col + stars * star_gain * star_core_fade;
+    let far_glow = (TUNNEL_H_WHITE * core * 0.65 + glow_tint * halo * 0.16) * glow_gain;
+    let far_col = bg + far_glow;
 
-    // --- Vanishing point core glow ----------------------------------------
-    let core_gain = TUNNEL_CORE_BASE
-        + TUNNEL_CORE_LEVEL * level_l
-        + TUNNEL_CORE_BASS * bass_l
-        + TUNNEL_CORE_BEAT * beat_l
-        + 0.10 * mid_l;
-    let core_halo_col = mix(tunnel_tint(0.06 + t * TUNNEL_HUE_DRIFT * 2.0 + 0.05 * beat_l), TUNNEL_WHITE, 0.35);
-    let core_white = exp(-r * TUNNEL_CORE_WHITE_FALLOFF) * TUNNEL_CORE_WHITE;
-    let core_halo = exp(-r * TUNNEL_CORE_HALO_FALLOFF) * TUNNEL_CORE_HALO;
-    // Thin horizontal anamorphic flare through the vanishing point.
-    let flare = exp(-abs(q.y) * TUNNEL_FLARE_Y) * exp(-abs(q.x) * TUNNEL_FLARE_X)
-        * TUNNEL_FLARE_GAIN;
-    let core_col = TUNNEL_WHITE * core_white + core_halo_col * core_halo + core_halo_col * flare;
-    col = col + core_col * core_gain;
+    // --- Raymarch the SDF tube ---------------------------------------------
+    let hit_t = tunnel_raymarch(ro, rd, ctx);
+    var col = far_col;
+
+    if (hit_t > 0.0) {
+        let p = ro + rd * hit_t;
+        let n = tunnel_normal(p, ctx);
+        let view_dir = -rd;
+
+        let r_hit = max(length(p.xy), 1e-4);
+        let a = atan2(p.y, p.x) / TUNNEL_TAU + 0.5;
+        let zs = p.z + ctx.flow;
+        let heat = tunnel_heat(a, p.z, ctx);
+
+        // Audio lifts the heat-map readout so peaks run white-hot.
+        let hm = 1.0 - exp(-heat * (1.15 + 0.15 * bass_l + 0.15 * beat_l));
+        let pal = tunnel_heat_palette(hm);
+
+        // Simple interior lighting: key + cool fill + fresnel rim + emissive.
+        let l1 = normalize(TUNNEL_LIGHT1);
+        let l2 = normalize(TUNNEL_LIGHT2);
+        let ndl1 = max(dot(n, l1), 0.0);
+        let ndl2 = max(dot(n, l2), 0.0);
+        let fres = pow(1.0 - clamp(dot(n, view_dir), 0.0, 1.0), 3.0);
+
+        let body = pal * (0.30 + 0.50 * ndl1 + 0.16 * ndl2);
+        let glow_hi = smoothstep(0.30, 0.92, hm);
+        let emissive = pal * (0.24 + 0.78 * glow_hi)
+            * (0.75 + 0.25 * level_l + 0.40 * beat_l + 0.15 * bass_l);
+        let half_vec = normalize(l1 + view_dir);
+        let spec = TUNNEL_H_WHITE
+            * pow(max(dot(n, half_vec), 0.0), 28.0) * 0.35;
+        let rim_col = mix(TUNNEL_H_TEAL, TUNNEL_H_MAGENTA, 0.5 + 0.5 * sin(TUNNEL_TAU * a * 2.0 + zs * 0.4));
+        let rim = rim_col * fres * (0.35 + 0.50 * treble_l + 0.25 * beat_l);
+
+        col = body + emissive + spec + rim;
+
+        // --- Crawling contour & ridge curves --------------------------------
+        let facing = max(dot(rd, n), 0.20);
+        let footprint = hit_t * (2.0 * TUNNEL_FOV_TAN) * px / facing;
+        let fw_a = max(footprint / (TUNNEL_TAU * r_hit), 1e-4);
+        let fw_z = max(footprint, 1e-4);
+
+        if (curves > 0.001) {
+            // Neighbouring heat samples for an analytic phase footprint.
+            let heat_a = tunnel_heat(a + fw_a, p.z, ctx);
+            let heat_z = tunnel_heat(a, p.z + fw_z, ctx);
+
+            let ph1 = tunnel_phase1(a, zs, heat, ctx.td);
+            let ph1a = tunnel_phase1(a + fw_a, zs, heat_a, ctx.td);
+            let ph1z = tunnel_phase1(a, zs + fw_z, heat_z, ctx.td);
+            let aa1 = abs(ph1a - ph1) + abs(ph1z - ph1);
+
+            let ph2 = tunnel_phase2(a, zs, heat, ctx.td, heat_scale);
+            let ph2a = tunnel_phase2(a + fw_a, zs, heat_a, ctx.td, heat_scale);
+            let ph2z = tunnel_phase2(a, zs + fw_z, heat_z, ctx.td, heat_scale);
+            let aa2 = abs(ph2a - ph2) + abs(ph2z - ph2);
+
+            let sharpen = 1.0 - 0.30 * treble_l;
+            let line1 = tunnel_curve_line(ph1, TUNNEL_CURVE_WIDTH * sharpen, aa1);
+            let line2 = tunnel_curve_line(ph2, TUNNEL_CURVE_WIDTH2 * sharpen, aa2);
+
+            let c1 = mix(TUNNEL_CYAN_LINE, TUNNEL_H_WHITE, 0.25 + 0.50 * hm);
+            let c2 = mix(TUNNEL_MAGENTA_LINE, TUNNEL_H_TEAL, 0.25 + 0.5 * hm);
+            let curve_gain = curves * (1.0 + TUNNEL_CURVE_TREBLE * treble_l);
+            let curve_boost = 0.80 + 0.35 * level_l + 0.55 * beat_l;
+            col = col + c1 * line1 * TUNNEL_CURVE_GAIN * curve_gain * curve_boost;
+            col = col + c2 * line2 * TUNNEL_CURVE_GAIN2 * curve_gain * curve_boost;
+        }
+
+        // Depth fog blends the far throat into the glowing core.
+        let fog = 1.0 - exp(-hit_t * TUNNEL_FOG_DENSITY);
+        let fog_target = TUNNEL_FOG_COLOR + far_glow * 0.45;
+        col = mix(col, fog_target, clamp(fog, 0.0, 0.85));
+    }
 
     // Common finishing pass: vignette -> tonemap -> mode fade-in.
     let vig = clamp(vignette(input.uv, aspect, TUNNEL_VIGNETTE_STRENGTH), 0.0, 1.0);
