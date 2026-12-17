@@ -3,7 +3,8 @@
 // This file is concatenated ahead of the mode shaders in lib.rs, so every
 // mode shader sees `Uniforms`, `u`, `VsOut`, `vs_main` and the helpers below.
 // Mode-private symbols are prefixed (`bulb_`/`BULB_`, `spec_`/`SPEC_`,
-// `plasma_`/`PLASMA_`) to avoid collisions in the concatenated module.
+// `plasma_`/`PLASMA_`, `julia_`/`JULIA_`) to avoid collisions in the
+// concatenated module.
 
 struct Uniforms {
     resolution: vec2<f32>,              // offset 0,  size 8
@@ -11,7 +12,7 @@ struct Uniforms {
     dt: f32,                            // offset 12, size 4
     audio: vec4<f32>,                   // offset 16, size 16: level, bass, mid, treble
     params: vec4<f32>,                  // offset 32, size 16: mode, beat, playing, mode_fade
-    misc: vec4<f32>,                    // offset 48, size 16: x = audio-integrated rotation
+    misc: vec4<f32>,                    // offset 48, size 16: x = ∫level dt, y = ∫mid dt
     spectrum: array<vec4<f32>, 16>,     // offset 64, size 256: 64 log bins
 };
 
