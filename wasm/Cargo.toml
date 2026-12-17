@@ -3,7 +3,7 @@ name = "wgpu_game"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "wgpu WebGPU audio-reactive visualizers (Mandelbulb, Bars & Waves, Neon Plasma) compiled to WebAssembly for the browser canvas"
+description = "wgpu WebGPU audio-reactive visualizers (Mandelbulb, Bars & Waves, Neon Plasma, Julia) compiled to WebAssembly for the browser canvas"
 license = "MIT"
 
 [lib]

@@ -11,8 +11,8 @@
 //!   cleanup / StrictMode double-invocation.
 //! * [`WgpuHandle::set_mode`], [`WgpuHandle::set_audio`],
 //!   [`WgpuHandle::set_spectrum`] and [`WgpuHandle::set_playing`] — live
-//!   controls for the three render pipelines (Mandelbulb, Bars & Waves, Neon
-//!   Plasma) sharing one 320-byte uniform buffer. All are no-ops once stopped.
+//!   controls for the four render pipelines (Mandelbulb, Bars & Waves, Neon
+//!   Plasma, Julia) sharing one 320-byte uniform buffer. All are no-ops once stopped.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -31,7 +31,7 @@ const CLEAR_COLOR: wgpu::Color = wgpu::Color {
 };
 
 /// All visualizer shaders concatenated into one WGSL module: common uniforms,
-/// vertex stage and helpers, followed by the three mode fragments. Embedded
+/// vertex stage and helpers, followed by the four mode fragments. Embedded
 /// into the wasm binary at compile time.
 const SHADER_SRC: &str = concat!(
     include_str!("common.wgsl"),
@@ -41,6 +41,8 @@ const SHADER_SRC: &str = concat!(
     include_str!("spectrum.wgsl"),
     "\n",
     include_str!("plasma.wgsl"),
+    "\n",
+    include_str!("julia.wgsl"),
 );
 
 /// Byte size of the single uniform buffer shared by all modes.
@@ -50,7 +52,12 @@ const UNIFORM_SIZE: usize = 320;
 const SPECTRUM_BINS: usize = 64;
 
 /// Fragment entry points, indexed by visualizer mode id.
-const MODE_ENTRY_POINTS: [&str; 3] = ["fs_mandelbulb", "fs_spectrum", "fs_plasma"];
+const MODE_ENTRY_POINTS: [&str; 4] = [
+    "fs_mandelbulb",
+    "fs_spectrum",
+    "fs_plasma",
+    "fs_julia",
+];
 
 /// Write one little-endian f32 into a packed uniform byte buffer.
 fn put_f32(bytes: &mut [u8; UNIFORM_SIZE], offset: usize, value: f32) {
@@ -117,13 +124,13 @@ impl WgpuHandle {
     }
 
     /// Switch visualizer mode: 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon
-    /// Plasma. Values above 2 fall back to 0. No-op once stopped.
+    /// Plasma, 3 = Julia. Values above 3 fall back to 0. No-op once stopped.
     pub fn set_mode(&mut self, mode: u32) {
         let Some(id) = self.id else {
             return;
         };
         with_app(id, |app| {
-            let next = if mode > 2 { 0 } else { mode as usize };
+            let next = if mode > 3 { 0 } else { mode as usize };
             if app.mode != next {
                 app.mode = next;
                 // Restart the 0.5 s fade-in for the newly selected mode.
@@ -204,6 +211,9 @@ struct App {
     beat_energy: f32,
     /// Audio-integrated rotation (misc.x), advanced by dt * level.
     audio_rot: f32,
+    /// Audio-integrated mid energy (misc.y), advanced by dt * mid; drives the
+    /// Julia orbit phase.
+    mid_rot: f32,
     bind_group: wgpu::BindGroup,
     uniform_buffer: wgpu::Buffer,
     config: wgpu::SurfaceConfiguration,
@@ -279,6 +289,7 @@ impl App {
         self.last_ts_ms = Some(timestamp_ms);
         self.mode_time = (self.mode_time + dt).max(0.0);
         self.audio_rot += dt * self.audio[0];
+        self.mid_rot += dt * self.audio[2];
         self.beat_energy = (self.beat_energy - dt * 4.0).max(self.beat);
 
         // Pack the single 320-byte uniform buffer (little-endian, 16-byte
@@ -297,7 +308,7 @@ impl App {
         put_f32(&mut bytes, 40, if self.playing { 1.0 } else { 0.0 });
         put_f32(&mut bytes, 44, (self.mode_time / 0.5).clamp(0.0, 1.0));
         put_f32(&mut bytes, 48, self.audio_rot);
-        put_f32(&mut bytes, 52, 0.0);
+        put_f32(&mut bytes, 52, self.mid_rot);
         put_f32(&mut bytes, 56, 0.0);
         put_f32(&mut bytes, 60, 0.0);
         for (index, bin) in self.spectrum.iter().enumerate() {
@@ -497,7 +508,7 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         push_constant_ranges: &[],
     });
 
-    // Three pipelines share the vertex entry `vs_main` and the uniform buffer;
+    // Four pipelines share the vertex entry `vs_main` and the uniform buffer;
     // switching modes only swaps the active pipeline.
     let pipelines: Vec<wgpu::RenderPipeline> = MODE_ENTRY_POINTS
         .iter()
@@ -574,6 +585,7 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         spectrum: [0.0; SPECTRUM_BINS],
         beat_energy: 0.0,
         audio_rot: 0.0,
+        mid_rot: 0.0,
         bind_group,
         uniform_buffer,
         config,
