@@ -29,7 +29,7 @@ export interface WgpuHandle {
   set_spectrum(bins: Float32Array | readonly number[]): void;
   /** Drives idle animations. No-op once stopped. */
   set_playing(playing: boolean): void;
-  /** Dev visualizer slider: mode 0..3, index 0..3 (see lib/visualizer/params.ts). */
+  /** Dev visualizer slider: mode 0..3, index 0..7 (0..3 = mode_params, 4..7 = extra_params; see lib/visualizer/params.ts). */
   set_dev_param(mode: number, index: number, value: number): void;
 }
 

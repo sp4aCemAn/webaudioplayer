@@ -12,7 +12,8 @@ export interface VisualizerParamDef {
 
 /**
  * Dev slider definitions per visualizer mode. Index 0..3 maps to
- * `Uniforms.mode_params[mode]` (x, y, z, w); keep defaults in sync with
+ * `Uniforms.mode_params[mode]` (x, y, z, w); index 4..7 maps to
+ * `Uniforms.extra_params[mode]` (x, y, z, w). Keep defaults in sync with
  * `DEV_DEFAULTS` in `wasm/src/lib.rs`.
  */
 export const VISUALIZER_PARAMS: Record<
@@ -30,6 +31,8 @@ export const VISUALIZER_PARAMS: Record<
     { id: "heat", label: "Heat Scale", min: 0.5, max: 3, step: 0.01, default: 1 },
     { id: "speed", label: "Speed", min: 0, max: 3, step: 0.01, default: 1 },
     { id: "curves", label: "Curves", min: 0, max: 2, step: 0.01, default: 1 },
+    { id: "size", label: "Size", min: 0.5, max: 2.5, step: 0.01, default: 1 },
+    { id: "sharpness", label: "Sharpness", min: 0.2, max: 3, step: 0.01, default: 1 },
   ],
   2: [
     { id: "warp", label: "Warp", min: 0, max: 2, step: 0.01, default: 1 },

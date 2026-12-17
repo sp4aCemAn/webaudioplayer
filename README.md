@@ -29,7 +29,7 @@ src/
   lib/visualizer/modes.ts Visualizer mode ids/labels
   lib/wgpu/               Classic-script wasm loader, types, ambient bindings
 wasm/                     Rust wgpu 27 crate (wasm-pack --target no-modules)
-  src/lib.rs              wgpu render pipelines, 320-byte uniform packing, handle API
+  src/lib.rs              wgpu render pipelines, 448-byte uniform packing, handle API
   src/common.wgsl         Shared uniforms, vertex shader, tonemap/backdrop/noise/palette
   src/mandelbulb.wgsl     Mandelbulb SDF raymarcher (mode 0)
   src/tunnel.wgsl         Warp Tunnel (mode 1)
@@ -39,6 +39,7 @@ scripts/build-wasm.sh     Builds wasm/ into public/wasm/
 public/wasm/              Generated wasm artifacts (gitignored)
 docs/lms/audio-player.md  Architecture/implementation plan for the audio player (LMS)
 docs/lms/julia-visualizer.md  Living spec for the Julia visualizer (mode 3)
+docs/lms/warp-tunnel.md Living spec for the Warp Tunnel visualizer (mode 1)
 docs/lms/visualizer-overlay-dev.md  Living spec for the status box + Ctrl+D developer settings
 docs/lms/embed-github-pages.md      Living spec for GitHub Pages hosting + iframe embed compatibility
 Dockerfile                wasm / deps / builder / runner / dev stages
@@ -135,7 +136,7 @@ All shader code is in `wasm/src/*.wgsl`:
 - `mandelbulb.wgsl` — SDF distance estimator/raymarcher (`MANDELBULB_POWER`, `MAX_ITERATIONS`,
   `MAX_STEPS`, camera/rotation/palette constants at the top). Audio drives rotation boost, bass
   scale pulse, beat camera push-in, rim/glow/colour shifts.
-- `tunnel.wgsl` — neon warp-tunnel flythrough: perspective ring gates, segmented wall struts, star streaks and a vanishing-point core glow, driven by level/bass/mid/treble/beat and the angular spectrum.
+- `tunnel.wgsl` — SDF raymarched warp tunnel: heat-map blobs dent the tube wall inward (never outward) and carry a few flowing contour curves, with a soft deep-navy/blue/cyan/magenta palette reacting to level/bass/mid/treble/beat and the angular spectrum. Dev sliders (6): Warp, Heat Scale, Speed, Curves, Size, Sharpness; see [`docs/lms/warp-tunnel.md`](docs/lms/warp-tunnel.md).
 - `plasma.wgsl` — domain-warped fbm plasma driven by bass/level/mid/beat.
 - `julia.wgsl` — escape-time Julia set fractal (mode 3, transposed from `audiovisualizer`) with
   tunables as constants at the top (max iterations, colour spread, orbit speed, bass zoom, radius
