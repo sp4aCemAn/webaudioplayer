@@ -1,0 +1,76 @@
+.visualizer-panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 120% at 50% 0%, var(--c-frame-2), var(--c-frame) 55%, var(--c-bg));
+}
+
+.visualizer-panel > .wgpu,
+.visualizer-panel .visualizer__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.visualizer__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gap-4);
+  pointer-events: none;
+}
+
+.visualizer__empty .visualizer__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(360px, 100%);
+  padding: 22px 24px 20px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: linear-gradient(180deg, rgba(23, 38, 66, 0.82), rgba(11, 20, 36, 0.9));
+  box-shadow: inset 0 1px 0 var(--c-border-hi), 0 18px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  text-align: center;
+  pointer-events: auto;
+}
+
+.visualizer__card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--c-border);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, rgba(111, 182, 255, 0.3), rgba(27, 79, 143, 0.25));
+  box-shadow: inset 0 1px 0 var(--c-border-hi), 0 0 18px rgba(47, 127, 214, 0.35);
+  color: var(--c-accent-hi);
+}
+
+.visualizer__card-title {
+  margin: 0;
+  color: var(--c-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.visualizer__card-hint {
+  margin: 0;
+  color: var(--c-text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .visualizer__card {
+    gap: 10px;
+    padding: 18px 16px 16px;
+  }
+}
