@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Planned — Phase 0 contracts to be committed by coordinator |
+| Status | Implemented — Phase 0 contracts, workstreams A–D, and coordinator integration merged on `main` |
 | Architecture author | GLM-5.4 (`opencode-go/glm-5.4`) |
 | Implementation delegates | DeepSeek V4.1 Flash 1214 (`opencode-go/deepseek-v4.1-flash`) |
 | Date | 2026-12-16 |

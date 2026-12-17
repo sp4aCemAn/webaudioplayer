@@ -4,7 +4,7 @@ PORT ?= 8080
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install wasm dev run down lint typecheck check build serve prod clean distclean
+.PHONY: help install wasm dev run down lint typecheck test check build serve prod clean distclean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -30,7 +30,10 @@ lint: ## Run ESLint
 typecheck: ## Type-check the TypeScript project
 	npm run typecheck
 
-check: ## Run lint, typecheck and the production Next.js build
+test: ## Run the audio helper/unit tests
+	npm test
+
+check: ## Run lint, typecheck, unit tests and the production Next.js build
 	npm run check
 
 build: ## Build the production nginx runner image

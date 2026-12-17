@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/lib/**/*.test.ts\"",
     "build:wasm": "bash scripts/build-wasm.sh",
-    "check": "npm run lint && npm run typecheck && npm run build"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "next": "16.4.5",

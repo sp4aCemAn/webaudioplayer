@@ -1,19 +1,55 @@
 # wgpu-game
 
-A minimal browser game scaffold: a Next.js 16 App Router shell (static export) hosting a canvas
-that renders a rotating **Mandelbulb** fractal, raymarched with signed distance functions (SDFs), in
-a Rust **wgpu** crate compiled to WebAssembly and drawn with WebGPU.
+A local-only **audio player** with a Windows Media Player–inspired interface and
+audio-reactive WebGPU visualizers, built as a Next.js 16 static-export shell hosting a Rust
+**wgpu** crate compiled to WebAssembly.
 
-- `src/` — Next.js shell and canvas host UI
-- `wasm/` — Rust crate using `wgpu` 27, built with `wasm-pack --target no-modules`; the scene lives
-  in `wasm/src/shader.wgsl`
-- `public/wasm/` — generated wasm artifacts (`wgpu_game.js`, `wgpu_game_bg.wasm`), gitignored
+- Drag & drop local audio files anywhere onto the window (or use **Add files**) to build a
+  playlist. Files stay on the device — playlist entries use in-memory object URLs; nothing is
+  uploaded or sent over the network.
+- Classic WMP-style chrome: blue-steel title/toolbar, central "Now Playing" visualization,
+  silver transport bar, and a playlist panel, with responsive desktop/mobile layout.
+- Three WebGPU visualizers that react to the audio spectrum and beat: **Mandelbulb** (raymarched
+  signed-distance-field fractal), **Bars & Waves**, and **Neon Plasma**.
+- Playback uses a single native `HTMLAudioElement` routed through Web Audio
+  (`AnalyserNode` before a `GainNode`) when available, falling back to element volume if Web Audio
+  is unavailable.
+
+## Project layout
+
+```
+src/
+  app/                    Next.js App Router shell (static export)
+  components/player/      WMP chrome: title bar, toolbar, visualizer panel, transport bar,
+                          playlist, drag/drop overlay, toasts, icons, shortcuts
+  components/WgpuCanvas.tsx  WebGPU canvas lifecycle + audio/mode bridge
+  lib/audio/              Player engine, analysis, file intake, sequencing, formatting, tests
+  lib/visualizer/modes.ts Visualizer mode ids/labels
+  lib/wgpu/               Classic-script wasm loader, types, ambient bindings
+wasm/                     Rust wgpu 27 crate (wasm-pack --target no-modules)
+  src/lib.rs              wgpu render pipelines, 320-byte uniform packing, handle API
+  src/common.wgsl         Shared uniforms, vertex shader, tonemap/backdrop/noise/palette
+  src/mandelbulb.wgsl     Mandelbulb SDF raymarcher (mode 0)
+  src/spectrum.wgsl       Bars & Waves (mode 1)
+  src/plasma.wgsl         Neon Plasma (mode 2)
+scripts/build-wasm.sh     Builds wasm/ into public/wasm/
+public/wasm/              Generated wasm artifacts (gitignored)
+docs/lms/audio-player.md  Architecture/implementation plan for the audio player (LMS)
+Dockerfile                wasm / deps / builder / runner / dev stages
+nginx.conf                Unprivileged static server config for the production image
+docker-compose.yaml       Dev service (host port 3001 → container 3000)
+Makefile                  Local and Docker workflow shortcuts
+.github/workflows/        GitHub Pages deploy workflow
+```
 
 ## Prerequisites
 
 - **Browser:** a WebGPU-capable browser (recent Chrome/Edge/Chromium, or Safari/Firefox with
-  WebGPU enabled). The Rust/WebGPU renderer only runs in a real browser with WebGPU.
-- **Node.js:** >= 20.9 (Node 22 or 24 recommended) and npm.
+  WebGPU enabled) for the visualizers. The player and audio still work without WebGPU (the canvas
+  shows its error panel with retry). Audio playback also needs a user gesture (click a track or
+  Play).
+- **Node.js:** >= 20.9 (Node 22 or 24 recommended) and npm. Node 22.20+ can run the `.ts` unit
+  tests natively (no test framework dependency).
 - **Rust:** 1.90+ (wgpu 27 MSRV is 1.88) with the `wasm32-unknown-unknown` target, plus
   `wasm-pack` 0.15.2.
   ```bash
@@ -32,13 +68,59 @@ npm run dev          # http://localhost:3000
 
 `npm run build` produces a static export in `out/`.
 
-## Tweaking the scene
+Docker dev stack: `make run` (starts Next dev on **http://localhost:3001**; `--force-recreate`
+after pulling changes). `make down` stops it and removes the project's volumes.
 
-The Mandelbulb is rendered by a single raymarching fragment shader in
-`wasm/src/shader.wgsl`. The tunable constants at the top of that file control the
-Mandelbulb (power and iteration count), the raymarcher (step limit), the camera and
-rotation speed, and the palette. Edit them, rebuild the wasm (`npm run build:wasm`
-or `make wasm`), and reload the page.
+## Using the player
+
+- **Add audio:** drag audio files anywhere onto the page, or click **Add files** (file picker,
+  multi-select). Supported depending on browser: MP3, M4A, AAC, OGG/OGA, Opus, WAV, WebM, FLAC.
+  Skipped/unsupported files and duplicates show a toast; the rest join the playlist.
+- **Playback:** single-click a track or press Play; use the transport bar for previous, play/pause,
+  stop, next, seek, volume, mute, shuffle and repeat (off → all → one). Unplayable tracks show an
+  error toast and skip to the next playable track.
+- **Visualizer modes:** switch with the toolbar buttons or `V`; tracks/playback are unaffected.
+- **Preferences:** volume, mute, shuffle and repeat persist in `localStorage` (`player:prefs`).
+- **Clear/remove:** the playlist header has Clear; each row reveals a remove button on hover/focus.
+
+### Keyboard shortcuts
+
+Shortcuts are ignored while typing or while a button/link/slider has focus; inside the playlist,
+arrow keys navigate the list while transport shortcuts still work.
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `←` / `→` | Seek −/+ 5 s (when not navigating the playlist) |
+| `↑` / `↓` | Volume +/− 5% |
+| `M` | Mute / unmute |
+| `N` / `P` | Next / previous track |
+| `S` | Toggle shuffle |
+| `R` | Cycle repeat (off → all → one) |
+| `V` | Cycle visualizer mode |
+| `L` | Focus the playlist |
+| `↑` / `↓`, `Home` / `End`, `Enter`, `Delete` | Playlist navigation/play/remove when the playlist is focused |
+
+## Tweaking the scene / visualizers
+
+All shader code is in `wasm/src/*.wgsl`:
+
+- `common.wgsl` — shared uniform layout, full-screen vertex shader, tone mapping, backdrop and
+  noise/palette helpers.
+- `mandelbulb.wgsl` — SDF distance estimator/raymarcher (`MANDELBULB_POWER`, `MAX_ITERATIONS`,
+  `MAX_STEPS`, camera/rotation/palette constants at the top). Audio drives rotation boost, bass
+  scale pulse, beat camera push-in, rim/glow/colour shifts.
+- `spectrum.wgsl` — 64 log-spaced bars, centre ring and reflections driven by the analyser.
+- `plasma.wgsl` — domain-warped fbm plasma driven by bass/level/mid/beat.
+
+Edit them, rebuild the wasm (`npm run build:wasm` or `make wasm`), and reload. In the Docker dev
+stack, rebuild inside the container and reload:
+
+```bash
+docker compose exec dev bash scripts/build-wasm.sh
+# or restart the container, which rebuilds wasm on start:
+docker compose restart dev
+```
 
 ## Docker & Make targets
 
@@ -48,13 +130,13 @@ Run `make` (or `make help`) to list targets.
 | --- | --- |
 | `make install` | `npm ci` locally |
 | `make wasm` | Build the wasm bundle locally (`bash scripts/build-wasm.sh`) |
-| `make dev` | Build wasm locally, then `npm run dev` |
-| `make run` | Start the Compose dev stack (bind-mounts repo to `/app`, rebuilds wasm in-container, Next dev on port 3000) |
+| `make dev` | Build wasm locally, then `npm run dev` on port 3000 |
+| `make run` | Start the Compose dev stack (bind-mounts repo to `/app`, rebuilds wasm in-container, Next dev on host port 3001) |
 | `make down` | Stop the Compose dev stack and remove its volumes |
-| `make lint` / `make typecheck` | Run ESLint / `tsc --noEmit` |
-| `make check` | `npm run lint && npm run typecheck && npm run build` |
+| `make lint` / `make typecheck` / `make test` | Run ESLint / `tsc --noEmit` / Node unit tests |
+| `make check` | `npm run check` (lint + typecheck + unit tests + production build) |
 | `make build` | Build the production nginx image as `wgpu-game:latest` |
-| `make serve` / `make prod` | Build and run the production image on port 8080 |
+| `make serve` / `make prod` | Build and run the production image (`PORT=8080` by default; e.g. `make serve PORT=18080`) |
 | `make clean` | Remove `out/`, `.next/`, `public/wasm/`, `wasm/target/` (keeps `node_modules`) |
 | `make distclean` | `make clean` plus remove `node_modules` |
 
@@ -76,7 +158,7 @@ host artifacts never confuse the container.
 
 ```bash
 make build
-make serve            # http://localhost:8080
+make serve            # http://localhost:8080 (PORT=18080 if 8080 is taken)
 # or directly:
 docker build --target runner -t wgpu-game:latest .
 docker run --rm -p 8080:8080 wgpu-game:latest
@@ -88,15 +170,19 @@ docker run --rm -p 8080:8080 wgpu-game:latest
 npm ci
 npm run lint
 npm run typecheck
+npm test            # 27 Node tests for audio helpers/analysis/sequencing
 npm run build:wasm
 npm run build
 docker compose config -q
 ```
 
-**GPU behavior needs a real browser check.** CI, curl, and headless static checks can verify the
-Next shell loads and that `public/wasm/wgpu_game.js` / `wgpu_game_bg.wasm` are served with the
-right MIME types, but actually rendering the wgpu canvas requires opening the app in a
-WebGPU-capable browser (and checking the browser console for adapter/device errors).
+`npm run check` runs lint, typecheck, unit tests and the production build together.
+
+**Browser behavior needs a real check.** Unit tests cover the pure audio helpers; real audio
+decoding/playback, Web Audio analysis, drag-and-drop, keyboard shortcuts, layout and WebGPU
+visualizers must be exercised in a WebGPU-capable browser (see
+`docs/lms/audio-player.md` for the acceptance checklist). The coordinator verified the full flow
+in headless Chrome with WebGPU and generated WAV files.
 
 ## CI / GitHub Pages
 
@@ -109,16 +195,8 @@ subpath. The workflow sets `base_path: ""` in `actions/configure-pages` because 
 served from the root of a custom domain; remove that override for a `/<repo>` project site so
 configure-pages supplies the base path.
 
-## Project layout
+## Docs
 
-```
-src/                  Next.js App Router source (canvas shell UI)
-wasm/                 Rust wgpu crate (built with wasm-pack --target no-modules)
-scripts/build-wasm.sh Builds wasm/ into public/wasm/
-public/wasm/          Generated wasm artifacts (gitignored)
-Dockerfile            wasm / deps / builder / runner / dev stages
-nginx.conf            Unprivileged static server config for the production image
-docker-compose.yaml   Dev service (port 3000)
-Makefile              Local and Docker workflow shortcuts
-.github/workflows/    GitHub Pages deploy workflow
-```
+The audio-player architecture and implementation plan lives in
+[`docs/lms/audio-player.md`](docs/lms/audio-player.md) (GLM-5.4 plan, implemented by DeepSeek
+V4.1 Flash 1214 workstreams).
