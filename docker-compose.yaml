@@ -11,7 +11,7 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       HOSTNAME: "0.0.0.0"
     ports:
-      - "3000:3000"
+      - "3001:3000"
     volumes:
       - .:/app
       # Keep container-owned artifacts out of the host bind mount.
