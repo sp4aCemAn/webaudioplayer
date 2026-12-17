@@ -1,5 +1,7 @@
 "use client";
 
+import type { RefObject } from "react";
+
 import { usePlayer } from "@/lib/audio/usePlayer";
 
 import { Icon } from "./icons";
@@ -9,7 +11,17 @@ function trackLabel(title: string, artist: string | null): string {
   return artist ? `${title} — ${artist}` : title;
 }
 
-export function TitleBar({ className }: { className?: string }) {
+export function TitleBar({
+  className,
+  playlistOpen = false,
+  onTogglePlaylist,
+  playlistToggleRef,
+}: {
+  className?: string;
+  playlistOpen?: boolean;
+  onTogglePlaylist?: () => void;
+  playlistToggleRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const { tracks, currentId } = usePlayer();
   const current = currentId
     ? tracks.find((track) => track.id === currentId) ?? null
@@ -36,6 +48,19 @@ export function TitleBar({ className }: { className?: string }) {
         {current ? `Now playing: ${nowPlaying}` : "No track selected"}
       </span>
       <span className="title-bar__count">{countLabel}</span>
+      {onTogglePlaylist ? (
+        <button
+          ref={playlistToggleRef}
+          type="button"
+          className="title-bar__playlist-toggle"
+          aria-expanded={playlistOpen}
+          aria-controls="playlist-panel"
+          onClick={onTogglePlaylist}
+        >
+          <Icon name="music" size={13} className="title-bar__playlist-toggle-icon" />
+          <span className="title-bar__playlist-toggle-label">Playlist</span>
+        </button>
+      ) : null}
     </header>
   );
 }

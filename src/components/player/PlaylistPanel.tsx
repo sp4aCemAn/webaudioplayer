@@ -27,7 +27,15 @@ function optionId(track: Track): string {
   return `playlist-option-${track.id}`;
 }
 
-export function PlaylistPanel({ className }: { className?: string }) {
+export function PlaylistPanel({
+  className,
+  open = false,
+  onClose,
+}: {
+  className?: string;
+  open?: boolean;
+  onClose?: () => void;
+}) {
   const player = usePlayer();
   const engine = getAudioEngine();
   const tracks = player.tracks;
@@ -105,7 +113,10 @@ export function PlaylistPanel({ className }: { className?: string }) {
   };
 
   return (
-    <aside className={`playlist-panel${className ? ` ${className}` : ""}`}>
+    <aside
+      id="playlist-panel"
+      className={`playlist-panel${open ? " playlist-panel--open" : ""}${className ? ` ${className}` : ""}`}
+    >
       <header className="playlist-panel__header">
         <h2 className="playlist-panel__title">Playlist</h2>
         <span className="playlist-panel__count">
@@ -122,6 +133,16 @@ export function PlaylistPanel({ className }: { className?: string }) {
             <Icon name="clear" size={12} />
             <span>Clear</span>
           </button>
+          {onClose ? (
+            <button
+              type="button"
+              className="playlist-panel__close"
+              aria-label="Close playlist"
+              onClick={onClose}
+            >
+              <Icon name="remove" size={12} />
+            </button>
+          ) : null}
         </div>
       </header>
 

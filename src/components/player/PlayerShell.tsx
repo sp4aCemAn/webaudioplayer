@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getAudioEngine } from "@/lib/audio/engine";
 import { VISUALIZER_MODES, type VisualizerModeId } from "@/lib/visualizer/modes";
@@ -19,6 +19,8 @@ import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 export default function PlayerShell() {
   const engine = getAudioEngine();
   const [mode, setMode] = useState<VisualizerModeId>(0);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const playlistToggleRef = useRef<HTMLButtonElement>(null);
 
   const handleFiles = useCallback(
     (files: FileList | readonly File[]) => addFilesWithFeedback(engine, files),
@@ -30,15 +32,73 @@ export default function PlayerShell() {
     () => setMode((current) => ((current + 1) % VISUALIZER_MODES.length) as VisualizerModeId),
     [],
   );
-  useKeyboardShortcuts(engine, { onCycleMode: cycleMode });
+  const openPlaylist = useCallback(() => setPlaylistOpen(true), []);
+  useKeyboardShortcuts(engine, {
+    onCycleMode: cycleMode,
+    onOpenPlaylist: openPlaylist,
+  });
+
+  const togglePlaylist = useCallback(() => {
+    setPlaylistOpen((open) => !open);
+  }, []);
+
+  const closePlaylist = useCallback(() => {
+    setPlaylistOpen(false);
+    // Only the compact drawer renders the toggle; on desktop the ref is hidden.
+    if (window.matchMedia("(max-width: 520px), (max-height: 520px)").matches) {
+      playlistToggleRef.current?.focus();
+    }
+  }, []);
+
+  // Move focus into the compact playlist drawer when it opens so keyboard
+  // users land on the list (or the empty-state add button).
+  useEffect(() => {
+    if (!playlistOpen) return;
+    const panel = document.getElementById("playlist-panel");
+    if (!panel) return;
+    const list = panel.querySelector<HTMLElement>("#playlist-list");
+    if (list) {
+      list.focus();
+      return;
+    }
+    const emptyAction = panel.querySelector<HTMLElement>(
+      ".playlist-panel__body--empty button",
+    );
+    if (emptyAction) {
+      emptyAction.focus();
+      return;
+    }
+    panel.querySelector<HTMLElement>(".playlist-panel__close")?.focus();
+  }, [playlistOpen]);
+
+  // Escape closes the compact drawer and returns focus to its toggle.
+  useEffect(() => {
+    if (!playlistOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closePlaylist();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [playlistOpen, closePlaylist]);
 
   return (
     <main className="player" data-dragging={dragging ? "true" : "false"}>
-      <TitleBar className="player__title" />
+      <TitleBar
+        className="player__title"
+        playlistOpen={playlistOpen}
+        onTogglePlaylist={togglePlaylist}
+        playlistToggleRef={playlistToggleRef}
+      />
       <Toolbar className="player__toolbar" mode={mode} onModeChange={setMode} />
       <VisualizerPanel className="player__visualizer" mode={mode} />
       <TransportBar className="player__transport" />
-      <PlaylistPanel className="player__playlist" />
+      <PlaylistPanel
+        className="player__playlist"
+        open={playlistOpen}
+        onClose={closePlaylist}
+      />
       <DropOverlay visible={dragging} />
       <Toasts />
     </main>

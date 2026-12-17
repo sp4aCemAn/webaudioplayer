@@ -154,8 +154,11 @@ body {
 
 /* Player shell grid (Phase 0 contract). */
 .player {
+  position: relative;
   display: grid;
+  height: 100%;
   height: 100dvh;
+  max-height: 100%;
   overflow: hidden;
   grid-template-columns: minmax(0, 1fr) var(--w-playlist);
   grid-template-rows: var(--h-title) var(--h-toolbar) minmax(0, 1fr) var(--h-transport);
@@ -189,13 +192,45 @@ body {
 @media (max-width: 879px) {
   .player {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--h-title) var(--h-toolbar) minmax(220px, 1fr) auto minmax(160px, 34vh);
+    grid-template-rows: var(--h-title) var(--h-toolbar) minmax(0, 1fr) var(--h-transport) minmax(120px, 34vh);
     grid-template-areas:
       "title"
       "toolbar"
       "visualizer"
       "transport"
       "playlist";
+  }
+}
+
+/*
+ * Compact layout: narrow phones/embeds (<= 520px wide) or short/landscape
+ * embeds (<= 520px tall). The playlist becomes an overlay drawer toggled from
+ * the title bar so the visualizer and transport keep all remaining height.
+ */
+@media (max-width: 520px), (max-height: 520px) {
+  :root {
+    --h-title: 28px;
+    --h-toolbar: 30px;
+    --h-transport: 56px;
+  }
+
+  .player {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--h-title) var(--h-toolbar) minmax(0, 1fr) var(--h-transport);
+    grid-template-areas:
+      "title"
+      "toolbar"
+      "visualizer"
+      "transport";
+  }
+}
+
+/* Ultra-short embeds (landscape iframes, tiny windows). */
+@media (max-height: 280px) {
+  :root {
+    --h-title: 22px;
+    --h-toolbar: 24px;
+    --h-transport: 42px;
   }
 }
 
@@ -343,4 +378,73 @@ body {
 .error-panel__retry:focus-visible {
   outline: 2px solid var(--c-accent-hi);
   outline-offset: 2px;
+}
+
+@media (max-width: 520px), (max-height: 400px) {
+  .hud {
+    top: max(6px, env(safe-area-inset-top));
+    left: max(6px, env(safe-area-inset-left));
+    gap: 5px;
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+
+  .error-panel {
+    width: min(30rem, calc(100% - 12px));
+    max-height: calc(100% - 8px);
+    padding: 10px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .error-panel__title {
+    margin-bottom: 4px;
+    font-size: 12.5px;
+  }
+
+  .error-panel__message {
+    margin-bottom: 5px;
+  }
+
+  .error-panel__hint {
+    margin-bottom: 7px;
+  }
+
+  .error-panel__retry {
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 280px) {
+  .hud {
+    display: none;
+  }
+
+  .error-panel {
+    width: calc(100% - 8px);
+    max-height: calc(100% - 6px);
+    padding: 6px 8px;
+    border-radius: var(--r-md);
+    font-size: 10px;
+    line-height: 1.35;
+  }
+
+  .error-panel__title {
+    margin-bottom: 3px;
+    font-size: 11px;
+  }
+
+  .error-panel__message {
+    margin-bottom: 3px;
+  }
+
+  .error-panel__hint {
+    margin-bottom: 5px;
+  }
+
+  .error-panel__retry {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
 }

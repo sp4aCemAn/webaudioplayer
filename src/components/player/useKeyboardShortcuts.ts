@@ -36,9 +36,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function useKeyboardShortcuts(
   engine: AudioEngine,
-  opts: { onCycleMode: () => void },
+  opts: { onCycleMode: () => void; onOpenPlaylist?: () => void },
 ): void {
-  const { onCycleMode } = opts;
+  const { onCycleMode, onOpenPlaylist } = opts;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -152,7 +152,11 @@ export function useKeyboardShortcuts(
           const playlist = document.getElementById("playlist-list");
           if (playlist instanceof HTMLElement) {
             event.preventDefault();
+            onOpenPlaylist?.();
             playlist.focus();
+          } else if (onOpenPlaylist) {
+            event.preventDefault();
+            onOpenPlaylist();
           }
           return;
         }
@@ -163,5 +167,5 @@ export function useKeyboardShortcuts(
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [engine, onCycleMode]);
+  }, [engine, onCycleMode, onOpenPlaylist]);
 }

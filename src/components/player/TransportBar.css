@@ -261,3 +261,188 @@
     font-size: 10px;
   }
 }
+
+/* Compact layout: dense two-row transport sized to --h-transport. */
+@media (max-width: 520px), (max-height: 520px) {
+  .transport-bar {
+    height: var(--h-transport);
+    gap: 1px;
+    padding: 3px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+  }
+
+  .transport-bar__row--seek {
+    gap: 6px;
+    height: 16px;
+  }
+
+  .transport-bar__row--controls {
+    gap: 4px;
+    height: 31px;
+  }
+
+  .transport-bar__group,
+  .transport-bar__group--center,
+  .transport-bar__group--right {
+    gap: 3px;
+  }
+
+  .transport-bar__group--center {
+    gap: 4px;
+  }
+
+  .transport-bar__time {
+    min-width: 3ch;
+    font-size: 10px;
+  }
+
+  .transport-bar__btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .transport-bar__btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .transport-bar__play {
+    width: 30px;
+    height: 30px;
+  }
+
+  .transport-bar__play svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .transport-bar__row--seek .slider {
+    height: 16px;
+  }
+
+  .transport-bar__volume {
+    flex: 0 1 56px;
+    width: 56px;
+    min-width: 40px;
+    height: 16px;
+  }
+
+  .transport-bar__volume-label {
+    min-width: 2.6ch;
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 380px) {
+  .transport-bar {
+    padding-left: max(6px, env(safe-area-inset-left));
+    padding-right: max(6px, env(safe-area-inset-right));
+  }
+
+  .transport-bar__row--controls {
+    gap: 2px;
+  }
+
+  .transport-bar__group,
+  .transport-bar__group--center,
+  .transport-bar__group--right {
+    gap: 2px;
+  }
+
+  .transport-bar__time {
+    min-width: 2.8ch;
+    font-size: 9.5px;
+  }
+
+  .transport-bar__volume {
+    flex-basis: 44px;
+    width: 44px;
+    min-width: 36px;
+  }
+}
+
+/* Keep mute (and volume keyboard shortcut) but drop the slider when too narrow. */
+@media (max-width: 340px) {
+  .transport-bar__volume,
+  .transport-bar__volume-label {
+    display: none;
+  }
+}
+
+/* Ultra-short embeds (landscape iframes, tiny windows). */
+@media (max-height: 280px) {
+  .transport-bar {
+    gap: 0;
+    padding: 1px max(5px, env(safe-area-inset-right)) 2px max(5px, env(safe-area-inset-left));
+  }
+
+  .transport-bar__row--seek {
+    gap: 4px;
+    height: 12px;
+  }
+
+  .transport-bar__row--controls {
+    gap: 2px;
+    height: 26px;
+  }
+
+  .transport-bar__group,
+  .transport-bar__group--center,
+  .transport-bar__group--right {
+    gap: 2px;
+  }
+
+  .transport-bar__time {
+    min-width: 2.8ch;
+    font-size: 8.5px;
+  }
+
+  .transport-bar__btn {
+    width: 22px;
+    height: 22px;
+  }
+
+  .transport-bar__btn svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .transport-bar__play {
+    width: 25px;
+    height: 25px;
+  }
+
+  .transport-bar__play svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .transport-bar__row--seek .slider {
+    height: 12px;
+  }
+
+  .transport-bar__row--seek .slider__track {
+    height: 4px;
+  }
+
+  .transport-bar__row--seek .slider__thumb {
+    width: 8px;
+    height: 8px;
+  }
+
+  .transport-bar__volume {
+    height: 12px;
+  }
+
+  .transport-bar__volume .slider__track {
+    height: 4px;
+  }
+
+  .transport-bar__volume .slider__thumb {
+    width: 8px;
+    height: 8px;
+  }
+
+  .transport-bar__volume-label {
+    font-size: 8px;
+  }
+}
