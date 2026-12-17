@@ -55,6 +55,7 @@ Verified facts the plan depends on:
   - [4.6 JS integration (WgpuCanvas.tsx)](#46-js-integration-wgpucanvastssx)
   - [4.7 Performance notes](#47-performance-notes)
   - [4.8 Post-plan update: Julia (mode 3)](#48-post-plan-update-julia-mode-3)
+  - [4.9 Post-plan update: visualizer status box and developer settings](#49-post-plan-update-visualizer-status-box-and-developer-settings)
 - [5. Workstreams, ownership and briefs](#5-workstreams-ownership-and-briefs)
   - [Per-agent briefs](#per-agent-briefs)
 - [6. Merge order, commits, acceptance, gates](#6-merge-order-commits-acceptance-gates)
@@ -75,6 +76,8 @@ Verified facts the plan depends on:
 | Split | Phase 0 contract commit by the coordinator, then 4 parallel workstreams with disjoint files: A audio engine, B chrome + transport UI, C wasm visualizer + `WgpuCanvas`, D playlist + file intake + drag/drop + toasts. |
 
 **Post-plan update (Julia, mode 3):** a fourth visualizer mode, **3 · Julia**, is added after the original plan — see [§4.8](#48-post-plan-update-julia-mode-3) and the living spec [`julia-visualizer.md`](julia-visualizer.md). Sections below are kept as the original plan unless marked otherwise.
+
+**Post-plan update (visualizer overlay / developer settings):** the old rounded/blurred `header.hud` status pill (`WGPU <MODE> ● Ready`) is replaced by a small sharp-edged translucent status box, and a dev-gated `Ctrl+D` developer settings button + popover is added over the visualizer — see [§4.9](#49-post-plan-update-visualizer-status-box-and-developer-settings) and the living spec [`visualizer-overlay-dev.md`](visualizer-overlay-dev.md).
 
 ## 1. Phase 0 — contract commit (coordinator, on `main`, before spawning)
 
@@ -638,6 +641,16 @@ After the original three visualizers were planned, a fourth mode is added: **3 �
 - **Output/colour:** Julia does an exact piecewise sRGB→linear decode of the display-referred HSV palette/interior colour, applies only the 0.5 s mode fade (`* smoothstep(0, 1, u.params.w)`), and skips the shared tonemap/vignette tail of modes 0–2 to preserve the source look; the sRGB target re-encodes on write.
 - **Mode wiring/UI:** `src/lib/visualizer/modes.ts` adds `{ id: 3, key: "julia", label: "Julia" }` to `VISUALIZER_MODES`; `set_mode` accepts 3 (out-of-range still falls back to 0); HUD title and canvas ARIA label gain a Julia entry; the toolbar segmented control and responsive layout accommodate the fourth option; `V` cycles all four modes. Modes 0–2 are unchanged.
 - **Verification:** build with `npm run build:wasm`, then `npm run check`; visual parity and audio reactivity are a manual browser check in a WebGPU-capable browser.
+
+### 4.9 Post-plan update: visualizer status box and developer settings
+
+Agreed follow-up to the UX/UI concept in §2.4/§2.6. The full living spec (states, gating, shortcut table, placement, responsive hiding, accessibility, persistence keys, verification) is [`visualizer-overlay-dev.md`](visualizer-overlay-dev.md); the plan above is kept intact.
+
+- **Status box replaces the HUD pill.** Remove the old rounded/blurred `header.hud` pill (mode title + `Ready` status) from over the visualizer. In its place render a small sharp-edged translucent status box — no `border-radius`, no `backdrop-filter` blur, no soft glow or shadow. When the WebGPU renderer is ready, the box shows only a tiny flat square status indicator plus a screen-reader `role="status"` announcement ("Visualizer ready"). While loading or unavailable it shows short text (`Loading…` / `Unavailable`) in the same sharp translucent box. The existing `.error-panel` with retry remains unchanged for WebGPU failures.
+- **Developer settings gating.** Developer settings are enabled when `NODE_ENV !== "production"` (dev server / Docker dev) by default, or when the URL has `?dev=1`, or when `localStorage` key `player:dev` is `"1"`. `Ctrl+D` (or `Cmd+D` on macOS) toggles the developer settings panel and, if dev settings are currently off, enables them and persists `player:dev`; it is ignored while typing in an input/textarea/select/contenteditable, calls `preventDefault()` when handled, and `Escape` closes the panel. The "Status box" show/hide toggle inside the panel is persisted.
+- **Dev button + popover.** When enabled, a small camera-controller-style sharp translucent square button (~24–28px, inline SVG icon) sits bottom-right inside the visualizer. Clicking it or pressing `Ctrl+D` toggles a small sharp-edged dev-settings popover anchored near the button. Contents: current visualizer mode, canvas size / drawing-buffer pixels / DPR, WebGPU status, FPS estimate, a persisted "Status box" show/hide toggle, and the hint "Ctrl+D to toggle".
+- **Responsive hiding.** Both the dev button and popover are hidden in compact/embed layouts (`max-width: 520px` or `max-height: 520px`), along with the compact-layout rules in `globals.css`.
+- **Files.** `src/components/WgpuCanvas.tsx`, `src/app/globals.css` (`.hud*` styling replaced with the sharp status box), and new `src/components/wgpu/**` components. Docs: `README.md` and this `docs/lms/` spec set.
 
 ## 5. Workstreams, ownership and briefs
 

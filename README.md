@@ -24,6 +24,7 @@ src/
   components/player/      WMP chrome: title bar, toolbar, visualizer panel, transport bar,
                           playlist, drag/drop overlay, toasts, icons, shortcuts
   components/WgpuCanvas.tsx  WebGPU canvas lifecycle + audio/mode bridge
+  components/wgpu/        Visualizer status box + developer settings overlay components
   lib/audio/              Player engine, analysis, file intake, sequencing, formatting, tests
   lib/visualizer/modes.ts Visualizer mode ids/labels
   lib/wgpu/               Classic-script wasm loader, types, ambient bindings
@@ -38,6 +39,7 @@ scripts/build-wasm.sh     Builds wasm/ into public/wasm/
 public/wasm/              Generated wasm artifacts (gitignored)
 docs/lms/audio-player.md  Architecture/implementation plan for the audio player (LMS)
 docs/lms/julia-visualizer.md  Living spec for the Julia visualizer (mode 3)
+docs/lms/visualizer-overlay-dev.md  Living spec for the status box + Ctrl+D developer settings
 Dockerfile                wasm / deps / builder / runner / dev stages
 nginx.conf                Unprivileged static server config for the production image
 docker-compose.yaml       Dev service (host port 3001 → container 3000)
@@ -85,11 +87,28 @@ after pulling changes). `make down` stops it and removes the project's volumes.
 - **Visualizer modes:** switch with the toolbar buttons or `V`; tracks/playback are unaffected.
 - **Preferences:** volume, mute, shuffle and repeat persist in `localStorage` (`player:prefs`).
 - **Clear/remove:** the playlist header has Clear; each row reveals a remove button on hover/focus.
+- **Visualizer status box:** the old blurred `WGPU <MODE> ● Ready` HUD pill is replaced by a small
+  sharp-edged translucent box over the visualizer (no border radius, backdrop blur or shadow). When
+  the WebGPU renderer is ready it shows only a tiny flat square status indicator (with screen-reader
+  text "Visualizer ready"); while loading or unavailable it shows short text (`Loading…` /
+  `Unavailable`) in the same box. The error panel with retry remains for WebGPU failures.
+- **Developer settings (`Ctrl+D` / `Cmd+D`):** enabled by default in non-production builds
+  (`NODE_ENV !== "production"`, i.e. dev server / Docker dev), or via `?dev=1` in the URL, or a
+  persisted `localStorage` key `player:dev` = `"1"`. When enabled, a small sharp translucent
+  camera-controller-style icon button sits bottom-right inside the visualizer; clicking it or
+  pressing `Ctrl+D` toggles a small sharp-edged popover showing the current visualizer mode, canvas
+  size / drawing-buffer pixels / DPR, WebGPU status, FPS estimate, and a persisted "Status box"
+  show/hide toggle (plus a "Ctrl+D to toggle" hint). `Escape` closes the panel. Both the button and
+  panel are hidden in compact/embed layouts (`max-width: 520px` or `max-height: 520px`). See
+  [`docs/lms/visualizer-overlay-dev.md`](docs/lms/visualizer-overlay-dev.md).
 
 ### Keyboard shortcuts
 
 Shortcuts are ignored while typing or while a button/link/slider has focus; inside the playlist,
-arrow keys navigate the list while transport shortcuts still work.
+arrow keys navigate the list while transport shortcuts still work. `Ctrl+D` (or `Cmd+D` on macOS)
+is ignored while typing in an input/textarea/select/contenteditable, calls `preventDefault()` when
+handled, enables developer settings if they are currently off (persisting `player:dev`), and
+toggles the developer settings panel; `Escape` closes the panel.
 
 | Key | Action |
 | --- | --- |
@@ -102,6 +121,8 @@ arrow keys navigate the list while transport shortcuts still work.
 | `R` | Cycle repeat (off → all → one) |
 | `V` | Cycle visualizer mode |
 | `L` | Focus the playlist |
+| `Ctrl+D` (`Cmd+D` on macOS) | Toggle developer settings panel (ignored while typing; hidden in compact/embed layouts) |
+| `Escape` | Close the developer settings panel |
 | `↑` / `↓`, `Home` / `End`, `Enter`, `Delete` | Playlist navigation/play/remove when the playlist is focused |
 
 ## Tweaking the scene / visualizers
@@ -208,3 +229,6 @@ configure-pages supplies the base path.
   implementation plan (GLM-5.4 plan, implemented by DeepSeek V4.1 Flash 1214 workstreams).
 - [`docs/lms/julia-visualizer.md`](docs/lms/julia-visualizer.md) — living spec for the transposed
   Julia visualizer (mode 3): math, audio-reactive dynamics, tunables and integration notes.
+- [`docs/lms/visualizer-overlay-dev.md`](docs/lms/visualizer-overlay-dev.md) — living spec for the
+  sharp translucent visualizer status box and `Ctrl+D` developer settings: states, gating,
+  placement, responsive hiding, accessibility, persistence keys and verification checklist.
