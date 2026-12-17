@@ -89,6 +89,13 @@ after pulling changes). `make down` stops it and removes the project's volumes.
 - **Visualizer modes:** switch with the toolbar buttons or `V`; tracks/playback are unaffected.
 - **Preferences:** volume, mute, shuffle and repeat persist in `localStorage` (`player:prefs`).
 - **Clear/remove:** the playlist header has Clear; each row reveals a remove button on hover/focus.
+- **Load a song from a URL (`?src=`):** `?src=<https URL>` fetches one audio file and adds it to the
+  playlist without autoplaying. The URL must be `https:`, have no credentials or explicit port, and
+  point at `sp4aceman.com` or `sp4aceman.github.io` with a `.mp3`, `.m4a`, `.ogg`, `.wav` or `.flac`
+  path. The response must be `audio/*` or `application/octet-stream`, must allow CORS (`fetch` is
+  cross-origin, `credentials: 'omit'`, no redirects), and must be at most 50 MiB. Invalid or failed
+  loads show a toast (`Couldn't load song: ...`) and leave the playlist unchanged. The allowlists
+  live in `src/lib/audio/srcParam.ts`.
 - **Visualizer status box:** the old blurred `WGPU <MODE> ● Ready` HUD pill is replaced by a small
   sharp-edged translucent box over the visualizer (no border radius, backdrop blur or shadow). When
   the WebGPU renderer is ready it shows only a tiny flat square status indicator (with screen-reader
@@ -301,6 +308,12 @@ already work:
   future-proofing). Do not add `allow-same-origin`: it weakens the site's sandbox isolation; the
   app catches the resulting `localStorage` `SecurityError` in opaque origins, so settings simply
   do not persist (dev settings stay hidden in production/compact embeds).
+- To start with a bundled/default song in the embed, put the file on a CORS-enabled HTTPS host
+  (the site repo's `public/music/` works) and add `?src=<percent-encoded https URL>` to the iframe's
+  `src`; for example
+  `https://sp4aceman.github.io/webaudioplayer/?src=https%3A%2F%2Fsp4aceman.com%2Fmusic%2F7-3.m4a`.
+  The player validates the URL, fetches it and adds it to the playlist; playback still waits for a
+  user click.
 - The app switches to its compact layout at `max-width: 520px` or `max-height: 520px` (playlist
   becomes a drawer; works from 240×180). See
   [`docs/lms/embed-github-pages.md`](docs/lms/embed-github-pages.md) for the full test matrix and
