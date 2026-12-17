@@ -21,7 +21,7 @@ export interface WgpuHandle {
   stop(): void;
   /** Alias for `stop()`. */
   destroy(): void;
-  /** 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon Plasma. No-op once stopped. */
+  /** 0 = Mandelbulb, 1 = Warp Tunnel, 2 = Neon Plasma, 3 = Julia. No-op once stopped. */
   set_mode(mode: number): void;
   /** Smoothed 0..1 values. No-op once stopped. */
   set_audio(level: number, bass: number, mid: number, treble: number, beat: number): void;
