@@ -1,4 +1,4 @@
-# wgpu-game
+# web audio player
 
 A local-only **audio player** with a Windows Media Player–inspired interface and
 audio-reactive WebGPU visualizers, built as a Next.js 16 static-export shell hosting a Rust
@@ -119,20 +119,20 @@ is ignored while typing in an input/textarea/select/contenteditable, calls `prev
 handled, enables developer settings if they are currently off (persisting `player:dev`), and
 toggles the developer settings panel; `Escape` closes the panel.
 
-| Key | Action |
-| --- | --- |
-| `Space` | Play / pause |
-| `←` / `→` | Seek −/+ 5 s (when not navigating the playlist) |
-| `↑` / `↓` | Volume +/− 5% |
-| `M` | Mute / unmute |
-| `N` / `P` | Next / previous track |
-| `S` | Toggle shuffle |
-| `R` | Cycle repeat (off → all → one) |
-| `V` | Cycle visualizer mode |
-| `L` | Focus the playlist |
-| `Ctrl+D` (`Cmd+D` on macOS) | Toggle developer settings panel (ignored while typing; hidden in compact/embed layouts) |
-| `Escape` | Close the developer settings panel |
-| `↑` / `↓`, `Home` / `End`, `Enter`, `Delete` | Playlist navigation/play/remove when the playlist is focused |
+| Key                                          | Action                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `Space`                                      | Play / pause                                                                            |
+| `←` / `→`                                    | Seek −/+ 5 s (when not navigating the playlist)                                         |
+| `↑` / `↓`                                    | Volume +/− 5%                                                                           |
+| `M`                                          | Mute / unmute                                                                           |
+| `N` / `P`                                    | Next / previous track                                                                   |
+| `S`                                          | Toggle shuffle                                                                          |
+| `R`                                          | Cycle repeat (off → all → one)                                                          |
+| `V`                                          | Cycle visualizer mode                                                                   |
+| `L`                                          | Focus the playlist                                                                      |
+| `Ctrl+D` (`Cmd+D` on macOS)                  | Toggle developer settings panel (ignored while typing; hidden in compact/embed layouts) |
+| `Escape`                                     | Close the developer settings panel                                                      |
+| `↑` / `↓`, `Home` / `End`, `Enter`, `Delete` | Playlist navigation/play/remove when the playlist is focused                            |
 
 ## Tweaking the scene / visualizers
 
@@ -163,19 +163,19 @@ docker compose restart dev
 
 Run `make` (or `make help`) to list targets.
 
-| Target | What it does |
-| --- | --- |
-| `make install` | `npm ci` locally |
-| `make wasm` | Build the wasm bundle locally (`bash scripts/build-wasm.sh`) |
-| `make dev` | Build wasm locally, then `npm run dev` on port 3000 |
-| `make run` | Start the Compose dev stack (bind-mounts repo to `/app`, rebuilds wasm in-container, Next dev on host port 3001) |
-| `make down` | Stop the Compose dev stack and remove its volumes |
-| `make lint` / `make typecheck` / `make test` | Run ESLint / `tsc --noEmit` / Node unit tests |
-| `make check` | `npm run check` (lint + typecheck + unit tests + production build) |
-| `make build` | Build the production nginx image as `wgpu-game:latest` |
-| `make serve` / `make prod` | Build and run the production image (`PORT=8080` by default; e.g. `make serve PORT=18080`) |
-| `make clean` | Remove `out/`, `.next/`, `public/wasm/`, `wasm/target/` (keeps `node_modules`) |
-| `make distclean` | `make clean` plus remove `node_modules` |
+| Target                                       | What it does                                                                                                     |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `make install`                               | `npm ci` locally                                                                                                 |
+| `make wasm`                                  | Build the wasm bundle locally (`bash scripts/build-wasm.sh`)                                                     |
+| `make dev`                                   | Build wasm locally, then `npm run dev` on port 3000                                                              |
+| `make run`                                   | Start the Compose dev stack (bind-mounts repo to `/app`, rebuilds wasm in-container, Next dev on host port 3001) |
+| `make down`                                  | Stop the Compose dev stack and remove its volumes                                                                |
+| `make lint` / `make typecheck` / `make test` | Run ESLint / `tsc --noEmit` / Node unit tests                                                                    |
+| `make check`                                 | `npm run check` (lint + typecheck + unit tests + production build)                                               |
+| `make build`                                 | Build the production nginx image as `wgpu-game:latest`                                                           |
+| `make serve` / `make prod`                   | Build and run the production image (`PORT=8080` by default; e.g. `make serve PORT=18080`)                        |
+| `make clean`                                 | Remove `out/`, `.next/`, `public/wasm/`, `wasm/target/` (keeps `node_modules`)                                   |
+| `make distclean`                             | `make clean` plus remove `node_modules`                                                                          |
 
 The Compose dev service uses target `dev` (Alpine with Node 22 + Rust 1.90 + wasm-pack) and keeps
 `node_modules`, `.next`, `public/wasm`, `wasm/target` and cargo caches in anonymous volumes so
@@ -235,7 +235,7 @@ Current deployment target (project-site repo `sp4aCemAn/webaudioplayer`):
 - **Base path:** `/webaudioplayer` (from `configure-pages`' `base_path` output)
 - **Required repo setting:** **Settings → Pages → Build and deployment → Source: GitHub
   Actions**. The first workflow run failed at `Setup Pages` (`Get Pages site failed ... Not
-  Found`) because no Pages site existed for the repository. `GITHUB_TOKEN` cannot create a Pages
+Found`) because no Pages site existed for the repository. `GITHUB_TOKEN` cannot create a Pages
   site, so either enable the source manually once in Settings, or add a repository secret
   `PAGES_TOKEN` (PAT with `repo` or `pages: write`; GitHub App with `administration: write` +
   `pages: write`) so `configure-pages` (`enablement: true`) can enable it automatically.
@@ -251,10 +251,10 @@ URL, and the workflow passes that to `NEXT_PUBLIC_BASE_PATH`. Both `next.config.
 `basePath`) and `src/lib/wgpu/loader.ts` (client wasm loader) read that env var, so every asset URL
 is prefixed consistently:
 
-| Pages setup | `configure-pages` `base_path` | Public URL |
-| --- | --- | --- |
-| Project site (default, no custom domain) | `/<repo>` (`/webaudioplayer` here) | `https://<owner>.github.io/<repo>/` |
-| Custom domain configured in **Settings → Pages** | `""` | `https://<your-domain>/` |
+| Pages setup                                      | `configure-pages` `base_path`      | Public URL                          |
+| ------------------------------------------------ | ---------------------------------- | ----------------------------------- |
+| Project site (default, no custom domain)         | `/<repo>` (`/webaudioplayer` here) | `https://<owner>.github.io/<repo>/` |
+| Custom domain configured in **Settings → Pages** | `""`                               | `https://<your-domain>/`            |
 
 Notes:
 
@@ -290,7 +290,7 @@ already work:
   title="Media Player"
   style="border: 0; width: 100%; aspect-ratio: 16 / 9"
   loading="lazy"
-  referrerPolicy="strict-origin-when-cross-origin"
+  referrerpolicy="strict-origin-when-cross-origin"
   sandbox="allow-scripts allow-popups"
 ></iframe>
 ```
@@ -302,7 +302,7 @@ already work:
   `wgpu_game_bg.wasm` with `fetch()`, which from an opaque (`Origin: null`) origin needs CORS.
   GitHub Pages sends `Access-Control-Allow-Origin: *` on content responses, so it works there; a
   plain static host without CORS headers fails with a CORS error (`Unable to start WebGPU / Failed
-  to fetch`). The same applies to adding `X-Frame-Options`/`frame-ancestors` on a self-hosted
+to fetch`). The same applies to adding `X-Frame-Options`/`frame-ancestors` on a self-hosted
   reverse proxy — GitHub Pages currently sends neither.
 - No `allow` attribute is required in tested Chrome (`allow="autoplay; webgpu"` is optional
   future-proofing). Do not add `allow-same-origin`: it weakens the site's sandbox isolation; the
