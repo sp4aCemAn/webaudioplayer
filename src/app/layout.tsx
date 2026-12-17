@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "wgpu game",
-  description: "Next.js canvas shell for a wgpu game.",
+  title: "wgpu hello world",
+  description:
+    "A WebGPU hello-world animation rendered with wgpu and compiled to WebAssembly.",
 };
 
 export default function RootLayout({
