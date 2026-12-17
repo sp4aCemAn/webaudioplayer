@@ -275,20 +275,8 @@ body {
   user-select: none;
 }
 
-.hud--ready {
-  padding: 5px;
-}
-
 .hud--loading {
   color: var(--c-warning);
-}
-
-.hud--ready .hud__dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 0;
-  background: var(--c-ok);
 }
 
 .hud--error {
@@ -370,15 +358,6 @@ body {
     left: max(6px, env(safe-area-inset-left));
     padding: 3px 5px;
     font-size: 8.5px;
-  }
-
-  .hud--ready {
-    padding: 4px;
-  }
-
-  .hud--ready .hud__dot {
-    width: 5px;
-    height: 5px;
   }
 
   .error-panel {

@@ -2,19 +2,12 @@ export type StatusBoxKind = "loading" | "ready" | "error";
 
 /**
  * Minimal, sharp-edged translucent status box over the visualizer.
- * Ready shows only a flat square indicator (screen readers get live text);
- * loading/error show concise text in the same tiny box.
+ * Loading/error show concise text in the tiny box; a ready renderer shows
+ * nothing at all (the canvas aria-label describes the visualizer).
  */
 export function StatusBox({ kind }: { kind: StatusBoxKind }) {
   if (kind === "ready") {
-    return (
-      <div className="hud hud--ready">
-        <span className="hud__dot" aria-hidden="true" />
-        <span className="sr-only" role="status" aria-live="polite">
-          Visualizer ready
-        </span>
-      </div>
-    );
+    return null;
   }
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DevSettings } from "@/components/wgpu/DevSettings";
 import { StatusBox } from "@/components/wgpu/StatusBox";
@@ -12,7 +12,8 @@ import {
   startWasm,
   type WgpuHandle,
 } from "@/lib/wgpu/loader";
-import type { VisualizerModeId } from "@/lib/visualizer/modes";
+import { VISUALIZER_MODES, type VisualizerModeId } from "@/lib/visualizer/modes";
+import { createDefaultParamValues } from "@/lib/visualizer/params";
 
 type Status =
   | { kind: "loading" }
@@ -41,6 +42,13 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Dev slider values per visualizer mode. Initialised deterministically from
+  // the Phase 0 defaults so SSR/first-client render match; the ref mirrors the
+  // latest values for wasm pushes without stale closures.
+  const [paramValues, setParamValues] = useState<
+    Record<VisualizerModeId, number[]>
+  >(createDefaultParamValues);
+  const paramValuesRef = useRef(paramValues);
   const devSettings = useDevSettings();
 
   useEffect(() => {
@@ -94,7 +102,8 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
     };
   }, [attempt]);
 
-  // Mode switches swap the active render pipeline without restarting.
+  // Mode switches swap the active render pipeline without restarting, and
+  // re-apply that mode's stored slider values to the live renderer.
   useEffect(() => {
     if (status.kind !== "ready") {
       return;
@@ -104,7 +113,37 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
       return;
     }
     handle.set_mode(mode);
+    const values = paramValuesRef.current[mode];
+    if (!values) {
+      return;
+    }
+    for (let index = 0; index < values.length; index += 1) {
+      handle.set_dev_param(mode, index, values[index]);
+    }
   }, [mode, status]);
+
+  // Whenever a renderer becomes ready (including retries / StrictMode
+  // remounts), push every mode's current slider values so wasm and React state
+  // stay in sync.
+  useEffect(() => {
+    if (status.kind !== "ready") {
+      return;
+    }
+    const handle = handleRef.current;
+    if (!handle || handle.is_stopped()) {
+      return;
+    }
+    const allValues = paramValuesRef.current;
+    for (const entry of VISUALIZER_MODES) {
+      const values = allValues[entry.id];
+      if (!values) {
+        continue;
+      }
+      for (let index = 0; index < values.length; index += 1) {
+        handle.set_dev_param(entry.id, index, values[index]);
+      }
+    }
+  }, [status]);
 
   // Bridge the audio engine's analysis frames and playback status into wasm.
   // Subscriptions only run while the renderer is ready; nothing here triggers
@@ -147,6 +186,49 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
     };
   }, [status]);
 
+  const handleParamChange = useCallback(
+    (index: number, value: number) => {
+      if (!Number.isFinite(value)) {
+        return;
+      }
+      const previous = paramValuesRef.current;
+      const currentValues = previous[mode];
+      if (!currentValues || index < 0 || index >= currentValues.length) {
+        return;
+      }
+      if (currentValues[index] === value) {
+        return;
+      }
+      const nextModeValues = currentValues.slice();
+      nextModeValues[index] = value;
+      const next = { ...previous, [mode]: nextModeValues };
+      paramValuesRef.current = next;
+      setParamValues(next);
+
+      const handle = handleRef.current;
+      if (handle && !handle.is_stopped()) {
+        handle.set_dev_param(mode, index, value);
+      }
+    },
+    [mode],
+  );
+
+  const handleResetParams = useCallback(() => {
+    const defaults = createDefaultParamValues();
+    const previous = paramValuesRef.current;
+    const nextModeValues = defaults[mode];
+    const next = { ...previous, [mode]: nextModeValues };
+    paramValuesRef.current = next;
+    setParamValues(next);
+
+    const handle = handleRef.current;
+    if (handle && !handle.is_stopped()) {
+      for (let index = 0; index < nextModeValues.length; index += 1) {
+        handle.set_dev_param(mode, index, nextModeValues[index]);
+      }
+    }
+  }, [mode]);
+
   const handleRetry = () => {
     setStatus({ kind: "loading" });
     setAttempt((value) => value + 1);
@@ -161,6 +243,12 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
         aria-label={ARIA_LABELS[mode]}
       />
 
+      {status.kind === "ready" ? (
+        <span className="sr-only" role="status" aria-live="polite">
+          Visualizer ready
+        </span>
+      ) : null}
+
       {devSettings.showStatusBox ? <StatusBox kind={status.kind} /> : null}
 
       <DevSettings
@@ -170,6 +258,9 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
         statusKind={status.kind}
         canvasRef={canvasRef}
         showStatusBox={devSettings.showStatusBox}
+        paramValues={paramValues[mode]}
+        onParamChange={handleParamChange}
+        onResetParams={handleResetParams}
         onToggleOpen={devSettings.toggleOpen}
         onClose={devSettings.close}
         onDisable={devSettings.disable}

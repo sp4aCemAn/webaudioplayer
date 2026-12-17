@@ -3,6 +3,7 @@
 import { useEffect, useState, type RefObject } from "react";
 
 import { VISUALIZER_MODES, type VisualizerModeId } from "@/lib/visualizer/modes";
+import { VISUALIZER_PARAMS } from "@/lib/visualizer/params";
 
 import type { StatusBoxKind } from "./StatusBox";
 import "./DevSettings.css";
@@ -14,6 +15,9 @@ interface DevSettingsProps {
   statusKind: StatusBoxKind;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   showStatusBox: boolean;
+  paramValues?: readonly number[];
+  onParamChange?: (index: number, value: number) => void;
+  onResetParams?: () => void;
   onToggleOpen: () => void;
   onClose: () => void;
   onDisable: () => void;
@@ -33,6 +37,10 @@ const STATUS_LABELS: Record<StatusBoxKind, string> = {
   ready: "Ready",
   error: "Unavailable",
 };
+
+function formatParamValue(value: number): string {
+  return Number.isFinite(value) ? value.toFixed(2) : "—";
+}
 
 function SlidersIcon() {
   return (
@@ -61,12 +69,17 @@ function DevSettingsPanel({
   statusKind,
   canvasRef,
   showStatusBox,
+  paramValues,
+  onParamChange,
+  onResetParams,
   onClose,
   onDisable,
   onShowStatusBoxChange,
 }: Omit<DevSettingsProps, "enabled" | "open" | "onToggleOpen">) {
   const [metrics, setMetrics] = useState<CanvasMetrics | null>(null);
   const [fps, setFps] = useState<number | null>(null);
+  const paramDefs = VISUALIZER_PARAMS[mode];
+  const values = paramValues ?? paramDefs.map((param) => param.default);
 
   // Escape closes the popover (leaves dev settings enabled so the button stays).
   useEffect(() => {
@@ -254,6 +267,57 @@ function DevSettingsPanel({
         <span>Status box</span>
       </label>
 
+      <section
+        className="dev-panel__section"
+        aria-labelledby="wgpu-dev-params-title"
+      >
+        <div className="dev-panel__section-head">
+          <h3 id="wgpu-dev-params-title" className="dev-panel__subtitle">
+            Visualizer controls
+          </h3>
+          <button
+            type="button"
+            className="dev-panel__reset"
+            aria-label={`Reset ${modeLabel} controls to defaults`}
+            onClick={onResetParams}
+          >
+            Reset
+          </button>
+        </div>
+        <div className="dev-panel__sliders">
+          {paramDefs.map((def, index) => {
+            const inputId = `dev-param-${mode}-${def.id}`;
+            const value = values[index] ?? def.default;
+            const formatted = formatParamValue(value);
+            return (
+              <div key={`${mode}-${def.id}`} className="dev-param">
+                <div className="dev-param__head">
+                  <label className="dev-param__label" htmlFor={inputId}>
+                    {def.label}
+                  </label>
+                  <span className="dev-param__value" aria-hidden="true">
+                    {formatted}
+                  </span>
+                </div>
+                <input
+                  id={inputId}
+                  className="dev-param__slider"
+                  type="range"
+                  min={def.min}
+                  max={def.max}
+                  step={def.step}
+                  value={value}
+                  aria-valuetext={formatted}
+                  onChange={(event) => {
+                    onParamChange?.(index, event.currentTarget.valueAsNumber);
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="dev-panel__foot">
         <span className="dev-panel__hint">Ctrl+D to toggle</span>
         <button
@@ -277,6 +341,9 @@ export function DevSettings(props: DevSettingsProps) {
     statusKind,
     canvasRef,
     showStatusBox,
+    paramValues,
+    onParamChange,
+    onResetParams,
     onToggleOpen,
     onClose,
     onDisable,
@@ -295,6 +362,9 @@ export function DevSettings(props: DevSettingsProps) {
           statusKind={statusKind}
           canvasRef={canvasRef}
           showStatusBox={showStatusBox}
+          paramValues={paramValues}
+          onParamChange={onParamChange}
+          onResetParams={onResetParams}
           onClose={onClose}
           onDisable={onDisable}
           onShowStatusBoxChange={onShowStatusBoxChange}
