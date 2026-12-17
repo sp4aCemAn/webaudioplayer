@@ -5,11 +5,9 @@ services:
       dockerfile: Dockerfile
       target: dev
     working_dir: /app
-    # Rebuild the wasm in-container, then start the Next.js dev server.
-    command: bash -c "bash scripts/build-wasm.sh && npm run dev"
-    environment:
-      NEXT_TELEMETRY_DISABLED: "1"
-      HOSTNAME: "0.0.0.0"
+    # Command and env come from the Dockerfile dev stage (build wasm, then dev).
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "3001:3000"
     volumes:

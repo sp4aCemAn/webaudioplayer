@@ -27,26 +27,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
-# Distribution / Build
-dist/
-build/
-*.egg-info/
-# Environment variables
-venv/
-# IDEs and Editors
+# ides / os
 .vscode/
 .idea/
-# OS files
-.DS_Store
 Thumbs.db
-# Logs
+
+# logs
 *.log
-# Rand
-*.spec
 
 # rust / wasm build output
 /wasm/target/

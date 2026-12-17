@@ -37,7 +37,7 @@ check: ## Run lint, typecheck, unit tests and the production Next.js build
 	npm run check
 
 build: ## Build the production nginx runner image
-	docker build --target runner -t $(IMAGE) .
+	docker build --pull --target runner -t $(IMAGE) .
 
 serve: build ## Run the production image on http://localhost:8080
 	docker run --rm -p $(PORT):8080 $(IMAGE)
