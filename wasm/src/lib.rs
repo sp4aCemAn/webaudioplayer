@@ -11,7 +11,7 @@
 //!   cleanup / StrictMode double-invocation.
 //! * [`WgpuHandle::set_mode`], [`WgpuHandle::set_audio`],
 //!   [`WgpuHandle::set_spectrum`] and [`WgpuHandle::set_playing`] — live
-//!   controls for the four render pipelines (Mandelbulb, Bars & Waves, Neon
+//!   controls for the four render pipelines (Mandelbulb, Warp Tunnel, Neon
 //!   Plasma, Julia) sharing one 320-byte uniform buffer. All are no-ops once stopped.
 
 use std::cell::{Cell, RefCell};
@@ -38,7 +38,7 @@ const SHADER_SRC: &str = concat!(
     "\n",
     include_str!("mandelbulb.wgsl"),
     "\n",
-    include_str!("spectrum.wgsl"),
+    include_str!("tunnel.wgsl"),
     "\n",
     include_str!("plasma.wgsl"),
     "\n",
@@ -54,7 +54,7 @@ const SPECTRUM_BINS: usize = 64;
 /// Fragment entry points, indexed by visualizer mode id.
 const MODE_ENTRY_POINTS: [&str; 4] = [
     "fs_mandelbulb",
-    "fs_spectrum",
+    "fs_tunnel",
     "fs_plasma",
     "fs_julia",
 ];
@@ -123,7 +123,7 @@ impl WgpuHandle {
         self.id.is_none()
     }
 
-    /// Switch visualizer mode: 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon
+    /// Switch visualizer mode: 0 = Mandelbulb, 1 = Warp Tunnel, 2 = Neon
     /// Plasma, 3 = Julia. Values above 3 fall back to 0. No-op once stopped.
     pub fn set_mode(&mut self, mode: u32) {
         let Some(id) = self.id else {
