@@ -12,13 +12,27 @@
 //
 // Units: the Mandelbulb is centred at the origin with a radius of roughly 1.2.
 // All colours are linear-space values; the GPU performs linear -> sRGB on write.
+//
+// Dev sliders (u.mode_params[0], defaults 8 / 1 / 1 / 2.9):
+//   .x power  — base triplex exponent in the dynamic power formula (clamped >= 1);
+//               audio bass/beat/mid/treble offsets still add on top.
+//   .y spin   — multiplier on object spin/tumble AND the audio rotation boost
+//               (u.misc.x); 0 freezes the object (camera orbit is separate).
+//   .z morph  — multiplier on all audio-driven SDF morphology (dynamic power
+//               offsets, anisotropic stretch/squeeze, twist, wobble, and the DE
+//               damping derived from them); 0 leaves the static bulb shape.
+//               The bass scale pulse and beat camera push-in are separate.
+//   .w camera — base orbit radius replacing BULB_CAMERA_DISTANCE (clamped >= 1),
+//               still multiplied by portrait fit and beat push-in.
+// At default values every expression reduces to the original constants.
 
 // ---------------------------------------------------------------------------
 // Tunable constants (mode-private: BULB_ prefix)
 // ---------------------------------------------------------------------------
 
 // --- Mandelbulb SDF ---------------------------------------------------------
-const BULB_MANDELBULB_POWER: f32 = 8.0; // Triplex exponent.
+// Default triplex exponent; overridden live by mode_params[0].x (power slider).
+const BULB_MANDELBULB_POWER: f32 = 8.0;
 const BULB_MAX_ITERATIONS: i32 = 8; // Fractal iterations per distance estimate.
 const BULB_ESCAPE_RADIUS: f32 = 2.0; // Bail-out radius of the triplex iteration.
 
@@ -149,31 +163,38 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
     let treble = clamp(u.audio.w, 0.0, 1.0);
     let beat = clamp(u.params.y, 0.0, 1.0);
 
+    // Dev sliders for mode 0 (defaults: power 8, spin 1, morph 1, camera 2.9).
+    let power_param = max(u.mode_params[0].x, 1.0);
+    let spin = max(u.mode_params[0].y, 0.0);
+    let morph = max(u.mode_params[0].z, 0.0);
+
     let scale_pulse = 1.0 + 0.06 * bass;
     let p_scaled = p_world / scale_pulse;
 
     // Spin about Y, plus a slower tumble about X so more of the bulb is seen.
+    // The spin slider scales the object rotation (including the audio boost);
+    // 0 freezes the object while the camera keeps orbiting.
     let p_spun = bulb_rotate_y(
         p_scaled,
-        u.time * BULB_OBJECT_SPIN_SPEED + u.misc.x * 0.6,
+        u.time * BULB_OBJECT_SPIN_SPEED * spin + u.misc.x * 0.6 * spin,
     );
-    var p = bulb_rotate_x(p_spun, u.time * BULB_OBJECT_TUMBLE_SPEED);
+    var p = bulb_rotate_x(p_spun, u.time * BULB_OBJECT_TUMBLE_SPEED * spin);
 
     // Anisotropic stretch/squash: stretch Y on bass/beat, squeeze XZ, and let
     // mid skew X against Z. Squeezing the domain makes the bulb taller.
     let s_y = max(
         BULB_SCALE_MIN,
-        1.0 + bass * BULB_STRETCH_BASS_Y + beat * BULB_STRETCH_BEAT_Y,
+        1.0 + morph * (bass * BULB_STRETCH_BASS_Y + beat * BULB_STRETCH_BEAT_Y),
     );
-    let s_xz = 1.0 - bass * BULB_SQUEEZE_BASS_XZ - beat * BULB_SQUEEZE_BEAT_XZ;
-    let s_x = max(BULB_SCALE_MIN, s_xz + mid * BULB_ASYMMETRY_MID);
-    let s_z = max(BULB_SCALE_MIN, s_xz - mid * BULB_ASYMMETRY_MID);
+    let s_xz = 1.0 - morph * (bass * BULB_SQUEEZE_BASS_XZ + beat * BULB_SQUEEZE_BEAT_XZ);
+    let s_x = max(BULB_SCALE_MIN, s_xz + morph * mid * BULB_ASYMMETRY_MID);
+    let s_z = max(BULB_SCALE_MIN, s_xz - morph * mid * BULB_ASYMMETRY_MID);
     p = vec3<f32>(p.x / s_x, p.y / s_y, p.z / s_z);
 
     // Twist the XZ cross-section proportional to height.
     let twist_osc = 1.0 + BULB_TWIST_TIME_AMOUNT * sin(u.time * BULB_TWIST_TIME_SPEED);
     let twist = clamp(
-        (bass * BULB_TWIST_BASS + beat * BULB_TWIST_BEAT + mid * BULB_TWIST_MID)
+        morph * (bass * BULB_TWIST_BASS + beat * BULB_TWIST_BEAT + mid * BULB_TWIST_MID)
             * twist_osc,
         -BULB_TWIST_MAX,
         BULB_TWIST_MAX,
@@ -181,10 +202,12 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
     p = bulb_rotate_y(p, p.y * twist);
 
     // Sine domain wobble/ripple (amplitude is zero at silence).
-    let wobble_amp = bass * BULB_WOBBLE_BASS
-        + beat * BULB_WOBBLE_BEAT
-        + level * BULB_WOBBLE_LEVEL
-        + treble * BULB_WOBBLE_TREBLE;
+    let wobble_amp = morph * (
+        bass * BULB_WOBBLE_BASS
+            + beat * BULB_WOBBLE_BEAT
+            + level * BULB_WOBBLE_LEVEL
+            + treble * BULB_WOBBLE_TREBLE
+    );
     let wobble_phase = u.time * BULB_WOBBLE_SPEED;
     let wp = p;
     p = wp + wobble_amp * vec3<f32>(
@@ -199,15 +222,21 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
     let twist_lip = 1.0 + abs(twist) * BULB_TWIST_DE_DAMP;
     let de_scale = min_scale / (wobble_lip * twist_lip);
 
-    // Dynamic triplex power: equals BULB_MANDELBULB_POWER at silence.
+    // Dynamic triplex power: equals the power slider (default 8) at silence;
+    // the morph slider scales the audio offsets. Clamp bounds widen if the
+    // slider base sits outside the default safe range.
+    let power_min = min(BULB_POWER_MIN, power_param);
+    let power_max = max(BULB_POWER_MAX, power_param);
     let power = clamp(
-        BULB_MANDELBULB_POWER
-            + bass * BULB_BASS_POWER
-            + beat * BULB_BEAT_POWER
-            + mid * BULB_MID_POWER
-            + treble * BULB_TREBLE_POWER,
-        BULB_POWER_MIN,
-        BULB_POWER_MAX,
+        power_param
+            + morph * (
+                bass * BULB_BASS_POWER
+                    + beat * BULB_BEAT_POWER
+                    + mid * BULB_MID_POWER
+                    + treble * BULB_TREBLE_POWER
+            ),
+        power_min,
+        power_max,
     );
 
     // Triplex iteration: z -> z^power + p, tracking the derivative dr.
@@ -337,7 +366,10 @@ fn fs_mandelbulb(input: VsOut) -> @location(0) vec4<f32> {
     let elevation = BULB_CAMERA_ELEVATION + BULB_ORBIT_BOB * sin(u.time * BULB_ORBIT_BOB_SPEED);
     let cos_elev = cos(elevation);
     let beat = u.params.y;
-    let fit_distance = BULB_CAMERA_DISTANCE
+    // Camera slider replaces the base orbit radius (clamped >= 1); portrait
+    // fit and beat push-in still apply on top.
+    let camera_distance = max(u.mode_params[0].w, 1.0);
+    let fit_distance = camera_distance
         * max(1.0, BULB_CAMERA_PORTRAIT_FIT / aspect)
         * (1.0 - 0.03 * beat);
     let cam_origin = vec3<f32>(

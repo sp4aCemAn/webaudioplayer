@@ -18,6 +18,17 @@
 // `1 - (1 - v)^brightness` that asymptotes at 1 instead of clipping. The
 // interior stays dark (slightly lifted) for contrast.
 // Mode-private symbols use the JULIA_ / julia_ prefix.
+//
+// Dev sliders (u.mode_params[3], defaults 1 / 3 / 0.6 / 0.8):
+//   .x brightness — multiplier on the brightness lift exponent (clamped >= 0.05)
+//                   and on its upper bound; scales the whole soft-shoulder lift.
+//   .y orbit  — replaces JULIA_ORBIT_SPEED (3.0) in the c-orbit phase rate,
+//               clamped >= 0; 0 freezes orbit phase advance.
+//   .z spread — replaces JULIA_COLOR_SPREAD (0.6) base in spread, clamped >= 0;
+//               treble * 0.15 still adds on top.
+//   .w zoom   — replaces JULIA_Z_BASS (0.8) in the zoom target:
+//               0.62 * (1 + bass*zoom + beat*zoom*0.7), clamped >= 0.
+// At default values every expression reduces to the original constants.
 
 // ---------------------------------------------------------------------------
 // Tunable constants (mirroring audio-visualizer fractal_settings.json)
@@ -113,10 +124,16 @@ fn fs_julia(input: VsOut) -> @location(0) vec4<f32> {
     let treble = clamp(u.audio.w, 0.0, 1.0);
     let beat = clamp(u.params.y, 0.0, 1.0);
 
+    // Dev sliders for mode 3 (defaults: brightness 1, orbit 3, spread 0.6, zoom 0.8).
+    let bright_param = max(u.mode_params[3].x, 0.05);
+    let orbit_param = max(u.mode_params[3].y, 0.0);
+    let spread_param = max(u.mode_params[3].z, 0.0);
+    let zoom_param = max(u.mode_params[3].w, 0.0);
+
     // --- Zoom (bass + beat impact) -----------------------------------------
     // Direct target from smoothed audio (source smoothed zoom with dt * 7).
     let target_zoom = JULIA_BASE_ZOOM
-        * (1.0 + bass * JULIA_Z_BASS + beat * JULIA_Z_BEAT);
+        * (1.0 + bass * zoom_param + beat * zoom_param * 0.7);
     let scale = JULIA_BASE_ZOOM / max(JULIA_MIN_ZOOM, target_zoom);
 
     // --- Palette / hue drift ------------------------------------------------
@@ -126,14 +143,16 @@ fn fs_julia(input: VsOut) -> @location(0) vec4<f32> {
         + bass * JULIA_HUE_BASS
         - treble * JULIA_HUE_TREBLE;
     let base_h = fract(hue_deg / 360.0);
-    let spread = JULIA_COLOR_SPREAD + treble * JULIA_SPREAD_TREBLE;
+    let spread = spread_param + treble * JULIA_SPREAD_TREBLE;
     let brightness = min(
-        JULIA_BRIGHTNESS_MAX,
-        JULIA_BRIGHTNESS_BASE
-            + beat * JULIA_BRIGHTNESS_BEAT
-            + treble * JULIA_BRIGHTNESS_TREBLE
-            + level * JULIA_BRIGHTNESS_LEVEL
-            + bass * JULIA_BRIGHTNESS_BASS,
+        JULIA_BRIGHTNESS_MAX * bright_param,
+        bright_param * (
+            JULIA_BRIGHTNESS_BASE
+                + beat * JULIA_BRIGHTNESS_BEAT
+                + treble * JULIA_BRIGHTNESS_TREBLE
+                + level * JULIA_BRIGHTNESS_LEVEL
+                + bass * JULIA_BRIGHTNESS_BASS
+        ),
     );
     let interior = julia_hsv2rgb(
         fract((hue_deg + JULIA_INTERIOR_HUE_OFFSET) / 360.0),
@@ -145,8 +164,8 @@ fn fs_julia(input: VsOut) -> @location(0) vec4<f32> {
     // orbit_phase = integral of (0.02 + mid * 0.09) * orbit_speed dt.
     // u.misc.x = integral(level dt) is used by Mandelbulb; u.misc.y is
     // integral(mid dt), packed by lib.rs for this orbit accumulator.
-    let orbit_phase = u.time * JULIA_ORBIT_BASE_SPEED * JULIA_ORBIT_SPEED
-        + u.misc.y * JULIA_ORBIT_MID_SPEED * JULIA_ORBIT_SPEED;
+    let orbit_phase = u.time * JULIA_ORBIT_BASE_SPEED * orbit_param
+        + u.misc.y * JULIA_ORBIT_MID_SPEED * orbit_param;
     let cycle = JULIA_TAU * (hue_deg / 360.0) + orbit_phase;
     let swing = JULIA_SWING_BASE
         + (JULIA_SWING_OFFSET + cos(cycle) * JULIA_SWING_AMPLITUDE);
