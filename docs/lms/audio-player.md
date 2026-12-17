@@ -54,6 +54,7 @@ Verified facts the plan depends on:
   - [4.5 Modes](#45-modes)
   - [4.6 JS integration (WgpuCanvas.tsx)](#46-js-integration-wgpucanvastssx)
   - [4.7 Performance notes](#47-performance-notes)
+  - [4.8 Post-plan update: Julia (mode 3)](#48-post-plan-update-julia-mode-3)
 - [5. Workstreams, ownership and briefs](#5-workstreams-ownership-and-briefs)
   - [Per-agent briefs](#per-agent-briefs)
 - [6. Merge order, commits, acceptance, gates](#6-merge-order-commits-acceptance-gates)
@@ -68,10 +69,12 @@ Verified facts the plan depends on:
 | Audio | Native `HTMLAudioElement` (single element owned by a module-scoped engine singleton, never recreated) + Web Audio `MediaElementSource → AnalyserNode → GainNode → destination`. No dependencies. |
 | Loudness | GainNode (after the analyser) when Web Audio is active so visuals stay full-scale at any volume and volume works on iOS; falls back to `audio.volume/muted` if Web Audio is unavailable. |
 | Files | Object URLs from `File`; validated by MIME or extension allow-list; revoked on remove/clear. Filename → `Artist - Title` parsing; no ID3. |
-| Visualizer | One WGSL module, three pipelines (Mandelbulb, Bars & Waves, Neon Plasma), one explicit bind group layout, one 320-byte uniform buffer. `set_mode` swaps a pipeline — no restart. |
+| Visualizer | One WGSL module, four pipelines (Mandelbulb, Bars & Waves, Neon Plasma, and Julia added post-plan — see §4.8), one explicit bind group layout, one 320-byte uniform buffer. `set_mode` swaps a pipeline — no restart. |
 | Audio → GPU | Engine emits ~60 fps `AudioAnalysisFrame`s; `WgpuCanvas` forwards them via `set_audio(...)`/`set_spectrum(...)`. React state is never updated per frame. |
 | Tests | `node --test` for the pure audio helpers only. Audio/GPU/drag-drop behaviour = coordinator browser check (explicitly no automated browser test). |
 | Split | Phase 0 contract commit by the coordinator, then 4 parallel workstreams with disjoint files: A audio engine, B chrome + transport UI, C wasm visualizer + `WgpuCanvas`, D playlist + file intake + drag/drop + toasts. |
+
+**Post-plan update (Julia, mode 3):** a fourth visualizer mode, **3 · Julia**, is added after the original plan — see [§4.8](#48-post-plan-update-julia-mode-3) and the living spec [`julia-visualizer.md`](julia-visualizer.md). Sections below are kept as the original plan unless marked otherwise.
 
 ## 1. Phase 0 — contract commit (coordinator, on `main`, before spawning)
 
@@ -578,7 +581,7 @@ struct Uniforms {                       // offset  size
     dt: f32,                            // 12      4   seconds since previous frame, clamped 0..0.1
     audio: vec4<f32>,                   // 16      16  level, bass, mid, treble
     params: vec4<f32>,                  // 32      16  mode, beat, playing(0|1), mode_fade(0..1 over 0.5 s after switch)
-    misc: vec4<f32>,                    // 48      16  x = audio-integrated rotation (+= dt*level), rest reserved
+    misc: vec4<f32>,                    // 48      16  x = audio-integrated rotation (+= dt*level); y = ∫mid dt (post-plan Julia, §4.8)
     spectrum: array<vec4<f32>, 16>,     // 64      256 64 log bins (bin i = spectrum[i/4][i%4])
 };                                      // total 320
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -588,8 +591,8 @@ Rust packs `[u8; 320]` little-endian per frame with `put_f32(bytes, offset, v)` 
 
 ### 4.4 Pipelines & mode switching (no restart)
 
-- One shader module: `const SHADER_SRC: &str = concat!(include_str!("common.wgsl"), include_str!("mandelbulb.wgsl"), include_str!("spectrum.wgsl"), include_str!("plasma.wgsl"));`
-- Explicit BindGroupLayout (binding 0, FRAGMENT, Buffer { ty: Uniform, has_dynamic_offset: false, min_binding_size: None }) → PipelineLayoutDescriptor { label, bind_group_layouts: &[&bgl], push_constant_ranges: &[] } → three RenderPipelines sharing vertex entry vs_main with fragment entry points fs_mandelbulb, fs_spectrum, fs_plasma.
+- One shader module: `const SHADER_SRC: &str = concat!(include_str!("common.wgsl"), include_str!("mandelbulb.wgsl"), include_str!("spectrum.wgsl"), include_str!("plasma.wgsl"));` (post-plan: `julia.wgsl` appended — see §4.8).
+- Explicit BindGroupLayout (binding 0, FRAGMENT, Buffer { ty: Uniform, has_dynamic_offset: false, min_binding_size: None }) → PipelineLayoutDescriptor { label, bind_group_layouts: &[&bgl], push_constant_ranges: &[] } → four RenderPipelines (Julia added post-plan, §4.8) sharing vertex entry vs_main with fragment entry points fs_mandelbulb, fs_spectrum, fs_plasma, fs_julia.
 - App gains pipelines: Vec<RenderPipeline>, mode: usize, mode_time: f32, audio: [f32; 4], beat: f32, playing: bool, spectrum: [f32; 64], beat_energy: f32, last_ts_ms: Option<f64>; render() uses &self.pipelines[self.mode]. set_mode sets mode and mode_time = 0 (→ params.w fade-in).
 - Keep everything else: sync_size DPR/resize (clamp DPR <= 2 perf guard), surface error handling, device-loss callback, RAF closure via Weak, stop_app.
 - Naming rule for concatenated module: common.wgsl owns Uniforms, u, VsOut, vs_main, tonemap, backdrop(uv, aspect, glow), hash21, value_noise, fbm, palette. Mode files prefix private helpers/constants: bulb_*/BULB_, spec_*/SPEC_, plasma_*/PLASMA_. Remove Mandelbulb's own tonemap/background (use common's, rename background → bulb_background if kept).
@@ -610,7 +613,9 @@ Rust packs `[u8; 320]` little-endian per frame with `put_f32(bytes, offset, v)` 
 2 · Neon Plasma (fs_plasma):
 - Domain-warped fbm: q = fbm(p + t), r = fbm(p + 2q …), f = fbm(p + 1.6r); warp strength × (1 + 1.2 * bass), time offset + 0.25 * level, hue offset + 0.3 * mid, brightness × (1 + 0.8 * beat). Cosine palette palette(f). Idle → slow drift.
 
-All modes: vignette → tonemap → multiply by smoothstep(0, 1, u.params.w) → vec4(col, 1).
+3 · Julia (post-plan, `fs_julia`) — transposed from `audiovisualizer`; see §4.8 and [`julia-visualizer.md`](julia-visualizer.md).
+
+All modes: vignette → tonemap → multiply by smoothstep(0, 1, u.params.w) → vec4(col, 1). (Post-plan exception: Julia does sRGB→linear palette decode then mode fade only, with no tonemap or vignette — see §4.8.)
 
 ### 4.6 JS integration (WgpuCanvas.tsx)
 
@@ -621,7 +626,18 @@ All modes: vignette → tonemap → multiply by smoothstep(0, 1, u.params.w) →
 
 ### 4.7 Performance notes
 
-Mandelbulb cost unchanged (96 steps, AO, shadows); bars/plasma cheap. DPR clamp <= 2; rAF pauses in hidden tabs automatically; one 320-byte write per frame; two JS→wasm calls per audio frame.
+Mandelbulb cost unchanged (96 steps, AO, shadows); bars/plasma cheap. DPR clamp <= 2; rAF pauses in hidden tabs automatically; one 320-byte write per frame; two JS→wasm calls per audio frame. Julia (post-plan) adds a per-pixel escape-time loop capped at 96 iterations; see §4.8.
+
+### 4.8 Post-plan update: Julia (mode 3)
+
+After the original three visualizers were planned, a fourth mode is added: **3 · Julia**, an audio-reactive escape-time Julia set fractal transposed from `~/vsc/audiovisualizer` (`audiovis/fractal_gpu.py` compute shader + `fractal.py` dynamics, defaults from `fractal_settings.json`). The full living spec (math, palette, audio-reactive dynamics, tunables, source→player differences) is [`julia-visualizer.md`](julia-visualizer.md).
+
+- **Shader:** `wasm/src/julia.wgsl` defines `fs_julia`, appended to `SHADER_SRC` and `MODE_ENTRY_POINTS` as mode id **3**. It is a fragment shader on the shared full-screen triangle (no compute pass, storage buffer or readback) using the shared 320-byte uniform; no storage buffers or limit changes.
+- **Tunables:** source defaults (`max_iter` 96, `color_spread` 0.6, `orbit_speed` 3.0, `bass_zoom` 0.8, `radius_scale` 1.1) become `JULIA_*` constants at the top of `julia.wgsl`; no CPU auto-quality/resolution scaling or settings panel is ported. Source `impact` maps to the engine's `beat` (`u.params.y`). Zoom and hue use the engine-smoothed bands directly (no extra lag accumulator).
+- **Uniforms:** Rust packs a second integrator, `misc.y = ∫mid dt` (`mid_rot`, offset 52 in the existing 320-byte uniform; `misc.x = ∫level dt` remains for Mandelbulb), so Julia's orbit phase reproduces the source's exact integral; no uniform size or layout change.
+- **Output/colour:** Julia does an exact piecewise sRGB→linear decode of the display-referred HSV palette/interior colour, applies only the 0.5 s mode fade (`* smoothstep(0, 1, u.params.w)`), and skips the shared tonemap/vignette tail of modes 0–2 to preserve the source look; the sRGB target re-encodes on write.
+- **Mode wiring/UI:** `src/lib/visualizer/modes.ts` adds `{ id: 3, key: "julia", label: "Julia" }` to `VISUALIZER_MODES`; `set_mode` accepts 3 (out-of-range still falls back to 0); HUD title and canvas ARIA label gain a Julia entry; the toolbar segmented control and responsive layout accommodate the fourth option; `V` cycles all four modes. Modes 0–2 are unchanged.
+- **Verification:** build with `npm run build:wasm`, then `npm run check`; visual parity and audio reactivity are a manual browser check in a WebGPU-capable browser.
 
 ## 5. Workstreams, ownership and briefs
 
@@ -654,10 +670,10 @@ Commit breakdown:
 Acceptance criteria:
 - A: npm test green; typecheck/lint/build green; adding files creates tracks, first selected; play/pause/stop/next/prev/seek/volume/mute/shuffle/repeat per §2.5; unplayable file → error + auto-skip; remove/clear revokes URLs (no blob leaks); no double audio (one MediaElementSource); works when Web Audio unavailable.
 - B: layout matches §2.1 at 1280 px and 390 px; all controls keyboard-operable with ARIA; seek bar smooth (60 fps) without re-rendering whole tree; shortcuts per table ignored while typing/focused on controls; metadata updated; .hud/.error-panel restyled and functional.
-- C: build-wasm + next build green; three modes switch instantly without reload/restart; Mandelbulb looks unchanged when idle and reacts when playing; Bars & Waves and Neon Plasma render at 60 fps on laptop GPU; device-loss/resize/basePath preserved; generated d.ts matches types.ts.
+- C: build-wasm + next build green; all four modes (including post-plan Julia, §4.8) switch instantly without reload/restart; Mandelbulb looks unchanged when idle and reacts when playing; Bars & Waves and Neon Plasma render at 60 fps on laptop GPU; device-loss/resize/basePath preserved; generated d.ts matches types.ts.
 - D: drag over any part of window shows overlay; drop adds tracks and hides it; dropping non-audio only shows toast (never navigates away); Add files opens picker multi-select; playlist click plays; remove/clear work; toasts auto-dismiss and announce errors.
 
-Gates: `npm run lint`, `npm run typecheck`, `npm run build`, `bash scripts/build-wasm.sh` (C), `npm test` (A). No automated browser test: real audio, WebGPU, drag-and-drop and layout verified by coordinator/user in a WebGPU browser against checklist (Docker dev stack on port 3001 or `npm run dev`): page shows Ready; add 2 MP3s + 1 TXT (toast); click row → plays, visuals react; Space/←/→/↑/↓/M/N/P/S/R/V/L; seek/volume/mute; all three modes; shuffle/repeat; remove/clear; resize to 390 px; WebGPU-disabled run still plays audio; console clean.
+Gates: `npm run lint`, `npm run typecheck`, `npm run build`, `bash scripts/build-wasm.sh` (C), `npm test` (A). No automated browser test: real audio, WebGPU, drag-and-drop and layout verified by coordinator/user in a WebGPU browser against checklist (Docker dev stack on port 3001 or `npm run dev`): page shows Ready; add 2 MP3s + 1 TXT (toast); click row → plays, visuals react; Space/←/→/↑/↓/M/N/P/S/R/V/L; seek/volume/mute; all four modes (including Julia, §4.8); shuffle/repeat; remove/clear; resize to 390 px; WebGPU-disabled run still plays audio; console clean.
 
 ## 7. Risks / edge cases / decisions
 
@@ -670,4 +686,4 @@ Gates: `npm run lint`, `npm run typecheck`, `npm run build`, `bash scripts/build
 - Worktrees lack node_modules/wasm cache → coordinator runs npm ci per worktree; only C builds wasm (cargo check for fast loops).
 - Fake window controls (minimize/maximize/close) → omit; they would be non-functional.
 - ID3 metadata / Media Session / folder drops → out of scope (filename parsing agreed fallback).
-- Open defaults chosen: playlist single-click plays; 3 visualizer modes; V cycles modes; preferences persisted in localStorage.
+- Open defaults chosen: playlist single-click plays; 4 visualizer modes (Julia added post-plan, §4.8); V cycles modes; preferences persisted in localStorage.
