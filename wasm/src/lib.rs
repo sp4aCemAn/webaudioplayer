@@ -1,4 +1,4 @@
-//! WebGPU ("wgpu") hello-world renderer compiled to WebAssembly.
+//! WebGPU ("wgpu") raymarched rotating Mandelbulb renderer compiled to WebAssembly.
 //!
 //! The crate exposes a small, self-contained JS API intended for the Next.js
 //! frontend:
@@ -26,79 +26,9 @@ const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-const SHADER_SRC: &str = r#"
-struct Uniforms {
-    time: f32,
-    aspect: f32,
-    _pad0: f32,
-    _pad1: f32,
-};
-
-@group(0) @binding(0) var<uniform> u: Uniforms;
-
-struct VsOut {
-    @builtin(position) position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VsOut {
-    // Oversized triangle covering the whole clip space: (-1,-1), (3,-1), (-1,3).
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0),
-    );
-    let p = positions[vertex_index];
-    var out: VsOut;
-    out.position = vec4<f32>(p, 0.0, 1.0);
-    out.uv = p * 0.5 + vec2<f32>(0.5, 0.5);
-    return out;
-}
-
-@fragment
-fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
-    // Aspect-corrected coordinates centred on the canvas, y pointing up.
-    let aspect = max(u.aspect, 0.0001);
-    let p = vec2<f32>((input.uv.x - 0.5) * aspect, input.uv.y - 0.5);
-
-    // Animated colourful background gradient.
-    let t = u.time * 0.6;
-    let wave_a = 0.5 + 0.5 * sin(p.x * 3.0 + t);
-    let wave_b = 0.5 + 0.5 * cos(p.y * 4.0 - t * 1.3);
-    let bg = vec3<f32>(
-        0.08 + 0.22 * wave_a,
-        0.10 + 0.24 * wave_b,
-        0.24 + 0.34 * (1.0 - wave_a * wave_b),
-    );
-
-    // Rotating equilateral triangle defined by three half-planes.
-    let angle = u.time * 1.1;
-    let c = cos(angle);
-    let s = sin(angle);
-    let rot = vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
-    let radius = 0.34;
-    let inradius = radius * 0.5;
-    let k = 1.7320508 * 0.5; // sqrt(3) / 2
-    let d0 = dot(rot, vec2<f32>(0.0, -1.0));
-    let d1 = dot(rot, vec2<f32>(k, 0.5));
-    let d2 = dot(rot, vec2<f32>(-k, 0.5));
-    let dist = max(d0, max(d1, d2)) - inradius;
-    let mask = 1.0 - smoothstep(-0.006, 0.006, dist);
-
-    // Rainbow fill for the triangle that shifts over time.
-    let tri = 0.5 + 0.5 * cos(
-        u.time * 1.5 + vec3<f32>(0.0, 2.094, 4.188) + p.x * 3.0
-    );
-    let tri_color = mix(tri, vec3<f32>(1.0, 0.97, 0.9), 0.2);
-
-    var color = mix(bg, tri_color, mask);
-    // Soft halo just outside the triangle.
-    let halo = (1.0 - smoothstep(0.0, 0.05, abs(dist))) * 0.25;
-    color = mix(color, tri_color, halo * (1.0 - mask));
-    return vec4<f32>(color, 1.0);
-}
-"#;
+/// Scene shader (raymarched rotating Mandelbulb) kept in its own file so it
+/// is easy to read and tweak. Embedded into the wasm binary at compile time.
+const SHADER_SRC: &str = include_str!("shader.wgsl");
 
 thread_local! {
     /// Active render loops keyed by handle id. The RAF closure only captures
