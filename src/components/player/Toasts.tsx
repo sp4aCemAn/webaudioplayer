@@ -24,17 +24,14 @@ export function Toasts() {
   const lastErrorSeqRef = useRef<number>(player.error?.seq ?? 0);
 
   const error = player.error;
-  const tracks = player.tracks;
   useEffect(() => {
     if (!error) return;
     if (error.seq <= lastErrorSeqRef.current) return;
     lastErrorSeqRef.current = error.seq;
-    const track = error.trackId
-      ? tracks.find((item) => item.id === error.trackId)
-      : undefined;
-    const name = track ? track.title || track.file.name : "track";
-    pushToast(`Can't play ${name}: ${error.message}`, "error");
-  }, [error, tracks]);
+    // The audio engine produces ready-to-show messages (e.g.
+    // "Can't play <file>: format not supported" or the autoplay hint).
+    pushToast(error.message, "error");
+  }, [error]);
 
   if (toasts.length === 0) return null;
 

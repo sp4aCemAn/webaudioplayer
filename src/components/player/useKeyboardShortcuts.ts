@@ -15,19 +15,23 @@ const IGNORE_SELECTOR = [
   "a",
   "[contenteditable]",
   '[role="slider"]',
-  '[role="listbox"]',
-  '[role="option"]',
 ].join(", ");
+
+const PLAYLIST_SELECTOR = '[role="listbox"], [role="option"]';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
+function matchesTarget(target: EventTarget | null, selector: string): boolean {
   if (!(target instanceof Element)) {
     return false;
   }
-  return target.closest(IGNORE_SELECTOR) !== null;
+  return target.closest(selector) !== null;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return matchesTarget(target, IGNORE_SELECTOR);
 }
 
 export function useKeyboardShortcuts(
@@ -49,6 +53,15 @@ export function useKeyboardShortcuts(
       }
 
       const key = event.key;
+      // Inside the playlist, arrows/Home/End belong to the list's own
+      // roving-focus navigation. Transport shortcuts (Space, M, N, P, S, R,
+      // V, L) still work so clicking a track and pressing Space pauses it.
+      if (
+        matchesTarget(event.target, PLAYLIST_SELECTOR) &&
+        (key.startsWith("Arrow") || key === "Home" || key === "End")
+      ) {
+        return;
+      }
 
       if (key === " " || event.code === "Space") {
         if (event.repeat) {
