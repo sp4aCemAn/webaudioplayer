@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "wgpu hello world",
+  title: "wgpu mandelbulb",
   description:
-    "A WebGPU hello-world animation rendered with wgpu and compiled to WebAssembly.",
+    "A rotating Mandelbulb fractal raymarched with signed distance functions in WebGPU, rendered with wgpu and compiled to WebAssembly.",
 };
 
 export default function RootLayout({

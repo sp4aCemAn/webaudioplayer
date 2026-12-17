@@ -81,11 +81,11 @@ export default function WgpuCanvas() {
         ref={canvasRef}
         className="stage__canvas"
         role="img"
-        aria-label="Animated WebGPU gradient with a rotating rainbow triangle"
+        aria-label="Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions"
       />
 
       <header className="hud">
-        <h1 className="hud__title">wgpu hello world</h1>
+        <h1 className="hud__title">wgpu mandelbulb</h1>
         <span
           className={`hud__status hud__status--${status.kind}`}
           role="status"
