@@ -1,20 +1,23 @@
 services:
-  # 🛠️ DEV SERVICE
   dev:
     build:
       context: .
-      dockerfile: ./Dockerfile
-      target: dependencies
-    container_name: testnextjsimage 
+      dockerfile: Dockerfile
+      target: dev
     working_dir: /app
-
-    
-    command: npm run dev
-    
-    volumes:
-      - .:/app
-      - /app/node_modules
-      - /app/.next
-      
+    # Rebuild the wasm in-container, then start the Next.js dev server.
+    command: bash -c "bash scripts/build-wasm.sh && npm run dev"
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: "0.0.0.0"
     ports:
       - "3000:3000"
+    volumes:
+      - .:/app
+      # Keep container-owned artifacts out of the host bind mount.
+      - /app/node_modules
+      - /app/.next
+      - /app/wasm/target
+      - /usr/local/cargo/registry
+      - /usr/local/cargo/git
+    init: true

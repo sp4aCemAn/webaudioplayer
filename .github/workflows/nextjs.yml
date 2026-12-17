@@ -31,36 +31,41 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Detect package manager
-        id: detect-package-manager
-        run: |
-          if [ -f "${{ github.workspace }}/yarn.lock" ]; then
-            echo "manager=yarn" >> $GITHUB_OUTPUT
-            echo "command=install" >> $GITHUB_OUTPUT
-            echo "runner=yarn" >> $GITHUB_OUTPUT
-            exit 0
-          elif [ -f "${{ github.workspace }}/package.json" ]; then
-            echo "manager=npm" >> $GITHUB_OUTPUT
-            echo "command=ci" >> $GITHUB_OUTPUT
-            echo "runner=npx --no-install" >> $GITHUB_OUTPUT
-            exit 0
-          else
-            echo "Unable to determine package manager"
-            exit 1
-          fi
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
-          cache: ${{ steps.detect-package-manager.outputs.manager }}
+          # Next.js 16 requires Node >= 20.9; Node 22 is a safe LTS choice.
+          node-version: "22"
+          cache: npm
+      - name: Setup Rust
+        # Toolchain version comes from the action rev; wgpu 27 has MSRV 1.88.
+        uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "wasm -> target"
+      - name: Install wasm-pack
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v0.15.2/wasm-pack-v0.15.2-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C /tmp
+          mv /tmp/wasm-pack-v0.15.2-x86_64-unknown-linux-musl/wasm-pack "$HOME/.cargo/bin/"
+          wasm-pack --version
       - name: Setup Pages
+        id: pages
         uses: actions/configure-pages@v5
         with:
-          # The site is served from the root of the custom domain (sp4aceman.com),
+          # The production site is served from the root of its custom domain,
           # not from /<repo>, so basePath must stay empty. Without this,
-          # configure-pages derives it from the repository name (`/site`) and
+          # configure-pages derives it from the repository name (`/<repo>`) and
           # Next.js prefixes every chunk URL with it — the HTML loads, but every
-          # script 404s at /site/_next/... while the files live at /_next/...
+          # script 404s at /<repo>/_next/... while the files live at /_next/...
+          # For a GitHub Pages *project* site (no custom domain), remove the
+          # `base_path: ""` line instead so configure-pages supplies `/<repo>`
+          # and the build step feeds it to NEXT_PUBLIC_BASE_PATH (which both
+          # next.config.ts and the client wasm loader read).
           base_path: ""
           static_site_generator: next
       - name: Restore cache
@@ -69,14 +74,18 @@ jobs:
           path: |
             .next/cache
           # Generate a new cache whenever packages or source files change.
-          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json', '**/yarn.lock') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx') }}
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json', 'package.json') }}-${{ hashFiles('**.[jt]s', '**.[jt]sx', 'wasm/**/*.rs', 'wasm/Cargo.toml', 'wasm/Cargo.lock') }}
           # If source files changed but packages didn't, rebuild from a prior cache.
           restore-keys: |
-            ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json', '**/yarn.lock') }}-
+            ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json', 'package.json') }}-
       - name: Install dependencies
-        run: ${{ steps.detect-package-manager.outputs.manager }} ${{ steps.detect-package-manager.outputs.command }}
+        run: npm ci --no-audit --no-fund
+      - name: Build WebAssembly
+        run: npm run build:wasm
       - name: Build with Next.js
-        run: ${{ steps.detect-package-manager.outputs.runner }} next build
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: npm run build
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

@@ -1,91 +1,117 @@
-# ============================================
-# Stage 1: Dependencies Installation Stage
-# ============================================
+# syntax=docker/dockerfile:1.7
 
-# IMPORTANT: Docker Hardened Image (DHI) Version Maintenance
-# This Dockerfile uses dhi.io/node and dhi.io/nginx. Regularly validate and update to the latest DHI versions in the catalog for security and compatibility.
+# ============================================
+# Stage: rust-wasm-toolchain
+# Shared Rust 1.90 + wasm-pack toolchain for the wasm and dev stages.
+#
+# wgpu 27 requires Rust >= 1.88, so Alpine's packaged rust (1.87) is too old.
+# The official Rust image ships rustup; wasm-pack 0.15.2 is installed from its
+# static musl release and selects the musl wasm-bindgen build on Linux for
+# both x86_64 and aarch64 (0.13/0.14 picked glibc builds that fail on Alpine).
+# ============================================
+FROM docker.io/library/rust:1.90-alpine3.22 AS rust-wasm-toolchain
 
-FROM docker.io/library/node:24-alpine3.22 AS dependencies
-RUN apk add --no-cache python3 make g++ git
-# Set the working directory
+ARG WASM_PACK_VERSION=0.15.2
+
+RUN apk add --no-cache bash curl ca-certificates musl-dev \
+    && rustup target add wasm32-unknown-unknown \
+    && ARCH="$(uname -m)" \
+    && curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl.tar.gz" \
+       | tar -xz -C /tmp \
+    && mv "/tmp/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl/wasm-pack" /usr/local/bin/wasm-pack \
+    && rm -rf "/tmp/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl" \
+    && wasm-pack --version
+
+# ============================================
+# Stage: wasm
+# Compiles wasm/ into public/wasm using scripts/build-wasm.sh.
+# ============================================
+FROM rust-wasm-toolchain AS wasm
+
 WORKDIR /app
 
-# Copy package-related files first to leverage Docker's caching mechanism
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* .npmrc* ./
+COPY wasm/ ./wasm/
+COPY scripts/build-wasm.sh ./scripts/build-wasm.sh
 
-# Install project dependencies with frozen lockfile for reproducible builds
-RUN --mount=type=cache,target=/root/.npm \
-  --mount=type=cache,target=/usr/local/share/.cache/yarn \
-  --mount=type=cache,target=/root/.local/share/pnpm/store \
-  if [ -f package-lock.json ]; then \
-  npm ci --no-audit --no-fund; \
-  elif [ -f yarn.lock ]; then \
-  corepack enable yarn && yarn install --frozen-lockfile --production=false; \
-  elif [ -f pnpm-lock.yaml ]; then \
-  corepack enable pnpm && pnpm install --frozen-lockfile; \
-  else \
-  echo "No lockfile found." && exit 1; \
-  fi
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/app/wasm/target,sharing=locked \
+    mkdir -p public/wasm \
+    && bash scripts/build-wasm.sh \
+    && test -f public/wasm/wgpu_game.js \
+    && test -f public/wasm/wgpu_game_bg.wasm
 
 # ============================================
-# Stage 2: Build Next.js Application
+# Stage: deps
+# Installs Node dependencies from the lockfile with a warm npm cache.
 # ============================================
+FROM docker.io/library/node:24-alpine3.22 AS deps
 
-FROM docker.io/node:24-alpine3.22 AS builder
-
-# Set the working directory
 WORKDIR /app
 
-# Copy project dependencies from dependencies stage
-COPY --from=dependencies /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
 
-# Copy application source code
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --no-audit --no-fund
+
+# ============================================
+# Stage: builder
+# Builds the static Next.js export into out/.
+# ============================================
+FROM docker.io/library/node:24-alpine3.22 AS builder
+
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+COPY --from=wasm /app/public/wasm ./public/wasm
 
-ENV NODE_ENV=production
+RUN --mount=type=cache,target=/app/.next/cache,sharing=locked \
+    npm run build \
+    && test -f out/index.html
 
-# Next.js collects completely anonymous telemetry data about general usage.
-# Learn more here: https://nextjs.org/telemetry
-# Uncomment the following line in case you want to disable telemetry during the build.
-# ENV NEXT_TELEMETRY_DISABLED=1
+# ============================================
+# Stage: runner
+# Serves the static export with unprivileged nginx on port 8080.
+# ============================================
+FROM docker.io/library/nginx:1.28.0-alpine3.21 AS runner
 
-# Build Next.js application
-RUN --mount=type=cache,target=/app/.next/cache \
-  if [ -f package-lock.json ]; then \
-  npm run build; \
-  elif [ -f yarn.lock ]; then \
-  corepack enable yarn && yarn build; \
-  elif [ -f pnpm-lock.yaml ]; then \
-  corepack enable pnpm && pnpm build; \
-  else \
-  echo "No lockfile found." && exit 1; \
-  fi
-
-# =========================================
-# Stage 3: Serve Static Files with Nginx
-# =========================================
-
-FROM docker.io/nginx:1.28.0-alpine3.21 AS runner
-
-# Set the working directory
-WORKDIR /app
-
-# Next.js collects completely anonymous telemetry data about general usage.
-# Learn more here: https://nextjs.org/telemetry
-# Uncomment the following line in case you want to disable telemetry during the run time.
-# ENV NEXT_TELEMETRY_DISABLED=1
-
-# Copy custom Nginx config
 COPY nginx.conf /etc/nginx/nginx.conf
+COPY --from=builder --chown=nginx:nginx /app/out /usr/share/nginx/html
 
-# Copy the static build output from the build stage to Nginx's default HTML serving directory
-COPY --chown=nginx:nginx --from=builder /app/out /usr/share/nginx/html
-
-# Non-root user for security best practices
 USER nginx
 
-# Expose port 8080 to allow HTTP traffic
 EXPOSE 8080
 
-# Start Nginx directly with custom config
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
+
 CMD ["nginx", "-c", "/etc/nginx/nginx.conf", "-g", "daemon off;"]
+
+# ============================================
+# Stage: dev
+# Node.js (Alpine 3.22 packages Node 22, satisfying Next 16's >= 20.9) plus
+# the Rust/wasm-pack toolchain so compose can rebuild the wasm in-container.
+# ============================================
+FROM rust-wasm-toolchain AS dev
+
+RUN apk add --no-cache nodejs npm \
+    && node --version \
+    && npm --version
+
+WORKDIR /app
+
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0
+
+COPY package.json package-lock.json ./
+
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm ci --no-audit --no-fund
+
+EXPOSE 3000
+
+CMD ["bash", "-c", "bash scripts/build-wasm.sh && npm run dev"]

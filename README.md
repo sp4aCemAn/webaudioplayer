@@ -1,49 +1,114 @@
-# Text Screen
+# wgpu-game
 
-My personal site, basically everything is rendered with text lol wanted to play with [pretext](https://github.com/chenglou/pretext). Pretty dope library
+A minimal browser game scaffold: a Next.js 16 App Router shell (static export) hosting a canvas
+that renders a Rust **wgpu** hello-world compiled to WebAssembly and drawn with WebGPU.
 
-## Quickstart
+- `src/` — Next.js shell and canvas host UI
+- `wasm/` — Rust crate using `wgpu` 27, built with `wasm-pack --target no-modules`
+- `public/wasm/` — generated wasm artifacts (`wgpu_game.js`, `wgpu_game_bg.wasm`), gitignored
+
+## Prerequisites
+
+- **Browser:** a WebGPU-capable browser (recent Chrome/Edge/Chromium, or Safari/Firefox with
+  WebGPU enabled). The Rust/WebGPU renderer only runs in a real browser with WebGPU.
+- **Node.js:** >= 20.9 (Node 22 or 24 recommended) and npm.
+- **Rust:** 1.90+ (wgpu 27 MSRV is 1.88) with the `wasm32-unknown-unknown` target, plus
+  `wasm-pack` 0.15.2.
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  cargo install wasm-pack --locked   # or install the 0.15.2 release binary
+  ```
+- **Docker** with BuildKit and Docker Compose v2 (optional, for containerized dev/prod).
+
+## Quickstart (local)
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run build:wasm   # produces public/wasm/wgpu_game.js + wgpu_game_bg.wasm
+npm run dev          # http://localhost:3000
 ```
 
-Docker dev: `make run` (`make down` stops it and drops the `node_modules`/`.next` volumes).
-Static export: `npm run build` → `out/`.
-Dev-only Chrome probes (not site dependencies): `npm install --no-save puppeteer-core`, then
-`node scripts/perf.mjs [url] [throttle]` / `node scripts/dump-screen.mjs [url] [out.txt]` /
-`node tests/*.mjs [url]` — see [vibe coding](docs/dev-guidelines/vibe-coding.md).
+`npm run build` produces a static export in `out/`.
 
-More in [AGENTS.md](AGENTS.md) and the docs: [overview](docs/architecture/overview.md),
-[components](docs/lms/components.md), [markdown](docs/lms/markdown-rendering.md),
-[content delivery](docs/lms/content-delivery.md), [deployment](docs/architecture/deployment.md),
-[vibe coding](docs/dev-guidelines/vibe-coding.md).
+## Docker & Make targets
 
-## Tools used
+Run `make` (or `make help`) to list targets.
 
-- [pretext](https://github.com/chenglou/pretext) — the text measurement library this whole site is
-  built on: it decides how many columns fit and how every block wraps
-- [Next.js](https://nextjs.org) + React + TypeScript, exported to static files
-- [Tailwind CSS](https://tailwindcss.com) v4 — theme tokens, the ink classes and a few host/overlay utilities (grid content is not CSS-laid out)
-- [FIGlet](http://www.figlet.org) `Gothic` — the big-letter font; `assets/figlet/` holds the samples
-- Docker — reproducible dev environment
+| Target | What it does |
+| --- | --- |
+| `make install` | `npm ci` locally |
+| `make wasm` | Build the wasm bundle locally (`bash scripts/build-wasm.sh`) |
+| `make dev` | Build wasm locally, then `npm run dev` |
+| `make run` | Start the Compose dev stack (bind-mounts repo to `/app`, rebuilds wasm in-container, Next dev on port 3000) |
+| `make down` | Stop the Compose dev stack and remove its volumes |
+| `make lint` / `make typecheck` | Run ESLint / `tsc --noEmit` |
+| `make check` | `npm run lint && npm run typecheck && npm run build` |
+| `make build` | Build the production nginx image as `wgpu-game:latest` |
+| `make serve` / `make prod` | Build and run the production image on port 8080 |
+| `make clean` | Remove `out/`, `.next/`, `public/wasm/`, `wasm/target/` (keeps `node_modules`) |
+| `make distclean` | `make clean` plus remove `node_modules` |
 
-## Personal config
+The Compose dev service uses target `dev` (Alpine with Node 22 + Rust 1.90 + wasm-pack) and keeps
+`node_modules`, `.next`, `public/wasm`, `wasm/target` and cargo caches in anonymous volumes so
+host artifacts never confuse the container.
 
-- Editor:
-  [Neovim](https://neovim.io),
-  [nvim config](https://github.com/sp4acemanwork/nvimConfig),
-  [nvimterminals](https://github.com/sp4aCemAn/nvimterminals),
-  [nvimcp](https://github.com/sp4aCemAn/nvimcp), and
-  [opencode](https://opencode.ai)
+### Production image
 
-## Screens
+`Dockerfile` is multi-stage:
 
-`/` · `/news` · `/news/[slug]` · `/projects` · `/coolstuff` · `/dotfiles` · `/socials`
+1. **`rust-wasm-toolchain` / `wasm`** — Rust 1.90 Alpine + wasm-pack 0.15.2 builds `public/wasm`.
+2. **`deps`** — Node 24 Alpine installs dependencies from `package-lock.json` with BuildKit cache mounts.
+3. **`builder`** — copies `node_modules`, source and the wasm output, runs `npm run build` → `out/`.
+4. **`runner`** — `nginx:1.28.0-alpine3.21`, non-root `nginx` user, port 8080, custom `nginx.conf`
+   serving the static export (application/wasm MIME type, gzip, immutable hashed `_next/static`
+   assets, revalidated wasm/js, 404 page).
+5. **`dev`** — Node + Rust/wasm-pack toolchain for `docker compose` development.
 
-`MENU` opens the nav (with an Email copy control before `socials` when `socials.email` is set) and
-the `RAIN ON` / `RAIN OFF` toggle, so a closed screen shows nothing but `MENU`. Clicking Email
-copies the address, flashes `COPIED` for a moment, and announces the copy to assistive tech; the
-`/socials` card's Email box copies the same address without the label flash. The controls are real links and buttons with
-their chrome removed — hovering or tabbing to one just makes its label and box bold.
+```bash
+make build
+make serve            # http://localhost:8080
+# or directly:
+docker build --target runner -t wgpu-game:latest .
+docker run --rm -p 8080:8080 wgpu-game:latest
+```
+
+## Verification / gates
+
+```bash
+npm ci
+npm run lint
+npm run typecheck
+npm run build:wasm
+npm run build
+docker compose config -q
+```
+
+**GPU behavior needs a real browser check.** CI, curl, and headless static checks can verify the
+Next shell loads and that `public/wasm/wgpu_game.js` / `wgpu_game_bg.wasm` are served with the
+right MIME types, but actually rendering the wgpu canvas requires opening the app in a
+WebGPU-capable browser (and checking the browser console for adapter/device errors).
+
+## CI / GitHub Pages
+
+`.github/workflows/nextjs.yml` deploys the static export to GitHub Pages on pushes to `main`:
+it sets up Node 22, Rust 1.90 with the `wasm32-unknown-unknown` target, and wasm-pack 0.15.2,
+runs `npm run build:wasm` before `npm run build`, and uploads `./out`.
+
+`next.config.ts` supports an optional `NEXT_PUBLIC_BASE_PATH` for project sites served under a
+subpath. The workflow sets `base_path: ""` in `actions/configure-pages` because production is
+served from the root of a custom domain; remove that override for a `/<repo>` project site so
+configure-pages supplies the base path.
+
+## Project layout
+
+```
+src/                  Next.js App Router source (canvas shell UI)
+wasm/                 Rust wgpu crate (built with wasm-pack --target no-modules)
+scripts/build-wasm.sh Builds wasm/ into public/wasm/
+public/wasm/          Generated wasm artifacts (gitignored)
+Dockerfile            wasm / deps / builder / runner / dev stages
+nginx.conf            Unprivileged static server config for the production image
+docker-compose.yaml   Dev service (port 3000)
+Makefile              Local and Docker workflow shortcuts
+.github/workflows/    GitHub Pages deploy workflow
+```
