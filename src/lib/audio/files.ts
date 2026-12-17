@@ -49,7 +49,7 @@ function stripExtension(filename: string): string {
 }
 
 function stripTrackNumber(value: string): string {
-  return value.replace(/^\d{1,2}[\s._-]+/, "").trim();
+  return value.replace(/^\d{1,2}(?:\s+|[._]\s*|-\s+)+/, "").trim();
 }
 
 /** Derive title/artist from a filename: "Artist - Title.mp3", "01 Song.mp3", ... */

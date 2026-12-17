@@ -71,6 +71,19 @@ test("parseTrackName strips leading track numbers", () => {
   assert.deepEqual(parseTrackName("12_Song.ogg"), { title: "Song", artist: null });
 });
 
+test("parseTrackName preserves names starting with digits and a hyphen", () => {
+  assert.deepEqual(parseTrackName("7-3 - Song.mp3"), { title: "Song", artist: "7-3" });
+  assert.deepEqual(parseTrackName("7-3.mp3"), { title: "7-3", artist: null });
+  assert.deepEqual(parseTrackName("10-Feet - Untitled.mp3"), {
+    title: "Untitled",
+    artist: "10-Feet",
+  });
+  assert.deepEqual(parseTrackName("2-Pac - Changes.mp3"), {
+    title: "Changes",
+    artist: "2-Pac",
+  });
+});
+
 test("parseTrackName handles no artist and missing extension", () => {
   assert.deepEqual(parseTrackName("Just A Song.mp3"), { title: "Just A Song", artist: null });
   assert.deepEqual(parseTrackName("Just A Song"), { title: "Just A Song", artist: null });
