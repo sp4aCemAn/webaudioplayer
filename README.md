@@ -40,6 +40,7 @@ public/wasm/              Generated wasm artifacts (gitignored)
 docs/lms/audio-player.md  Architecture/implementation plan for the audio player (LMS)
 docs/lms/julia-visualizer.md  Living spec for the Julia visualizer (mode 3)
 docs/lms/visualizer-overlay-dev.md  Living spec for the status box + Ctrl+D developer settings
+docs/lms/embed-github-pages.md      Living spec for GitHub Pages hosting + iframe embed compatibility
 Dockerfile                wasm / deps / builder / runner / dev stages
 nginx.conf                Unprivileged static server config for the production image
 docker-compose.yaml       Dev service (host port 3001 → container 3000)
@@ -214,14 +215,84 @@ in headless Chrome with WebGPU and generated WAV files.
 
 ## CI / GitHub Pages
 
-`.github/workflows/nextjs.yml` deploys the static export to GitHub Pages on pushes to `main`:
-it sets up Node 22, Rust 1.90 with the `wasm32-unknown-unknown` target, and wasm-pack 0.15.2,
-runs `npm run build:wasm` before `npm run build`, and uploads `./out`.
+`.github/workflows/nextjs.yml` builds the static export on pushes to `main` and deploys it to
+GitHub Pages. It sets up Node 22, Rust 1.90 with the `wasm32-unknown-unknown` target, and
+wasm-pack 0.15.2, runs `npm run build:wasm` before `npm run build`, and uploads `./out` with
+`actions/upload-pages-artifact@v3` / `actions/deploy-pages@v5`.
 
-`next.config.ts` supports an optional `NEXT_PUBLIC_BASE_PATH` for project sites served under a
-subpath. The workflow sets `base_path: ""` in `actions/configure-pages` because production is
-served from the root of a custom domain; remove that override for a `/<repo>` project site so
-configure-pages supplies the base path.
+### Base path (project site vs custom domain)
+
+`actions/configure-pages@v5` derives its `base_path` **output** from the repository's Pages site
+URL, and the workflow passes that to `NEXT_PUBLIC_BASE_PATH`. Both `next.config.ts` (Next
+`basePath`) and `src/lib/wgpu/loader.ts` (client wasm loader) read that env var, so every asset URL
+is prefixed consistently:
+
+| Pages setup | `configure-pages` `base_path` | Public URL |
+| --- | --- | --- |
+| Project site (default, no custom domain) | `/<repo>` | `https://<owner>.github.io/<repo>/` |
+| Custom domain configured in **Settings → Pages** | `""` | `https://<your-domain>/` |
+
+Notes:
+
+- The workflow intentionally does not pass `with: base_path: ...` (not an input of
+  `configure-pages@v5`; `base_path` is an output) or `static_site_generator: next` (that generator
+  only understands `next.config.js`/`.mjs` and would create a conflicting `next.config.js` beside
+  this repo's `next.config.ts`).
+- To host as a project site, enable **Settings → Pages → Build and deployment → Source: GitHub
+  Actions** in the repository you deploy from. No custom-domain setup is needed; the Pages URL
+  automatically carries the `/<repo>` prefix.
+- To move to a custom-domain root later, configure the custom domain in **Settings → Pages** (and
+  DNS); `configure-pages` will then report an empty `base_path` and the same workflow builds a
+  root-path site. No workflow edit is required.
+- **Wrong `origin` remote — do not push:** this repository's `origin` currently points to
+  `git@github:sp4aCemAn/site.git`, the personal site repository (and its custom domain
+  `sp4aceman.com`). Create/point a dedicated repository for this app (for example `wgpu-game`)
+  before pushing; pushing `main` here would target the personal site's repo.
+
+Local project-site smoke test (serve `out/` so `/wgpu-game/...` maps to `out/`):
+
+```bash
+npm run build:wasm
+NEXT_PUBLIC_BASE_PATH=/wgpu-game npm run build
+# serve ./out under the /wgpu-game/ subpath and open http://127.0.0.1:<port>/wgpu-game/
+```
+
+`next-env.d.ts` is generated/tracked as usual; do not commit `out/`, `.next/`, `public/wasm/`, or
+`wasm/target/`.
+
+### Embedding in another origin (for example the personal site `/coolstuff` page)
+
+The static export is iframe-friendly; the personal site's current `GridEmbed` frame attributes
+already work:
+
+```html
+<iframe
+  src="https://<owner>.github.io/<repo>/"
+  title="Media Player"
+  style="border: 0; width: 100%; aspect-ratio: 16 / 9"
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  sandbox="allow-scripts allow-popups"
+></iframe>
+```
+
+- The site's opaque-origin sandbox (`sandbox="allow-scripts allow-popups"`, no `allow-same-origin`,
+  no `allow` attribute) was browser-verified in headless Chrome 158: Next chunks hydrate, wasm
+  loads, WebGPU renders, the file picker/upload works, and audio plays after clicking a track.
+- **GitHub Pages is required for the opaque sandbox to load wasm:** `wasm-bindgen` fetches
+  `wgpu_game_bg.wasm` with `fetch()`, which from an opaque (`Origin: null`) origin needs CORS.
+  GitHub Pages sends `Access-Control-Allow-Origin: *` on content responses, so it works there; a
+  plain static host without CORS headers fails with a CORS error (`Unable to start WebGPU / Failed
+  to fetch`). The same applies to adding `X-Frame-Options`/`frame-ancestors` on a self-hosted
+  reverse proxy — GitHub Pages currently sends neither.
+- No `allow` attribute is required in tested Chrome (`allow="autoplay; webgpu"` is optional
+  future-proofing). Do not add `allow-same-origin`: it weakens the site's sandbox isolation; the
+  app catches the resulting `localStorage` `SecurityError` in opaque origins, so settings simply
+  do not persist (dev settings stay hidden in production/compact embeds).
+- The app switches to its compact layout at `max-width: 520px` or `max-height: 520px` (playlist
+  becomes a drawer; works from 240×180). See
+  [`docs/lms/embed-github-pages.md`](docs/lms/embed-github-pages.md) for the full test matrix and
+  site-side follow-ups.
 
 ## Docs
 
@@ -232,3 +303,7 @@ configure-pages supplies the base path.
 - [`docs/lms/visualizer-overlay-dev.md`](docs/lms/visualizer-overlay-dev.md) — living spec for the
   sharp translucent visualizer status box and `Ctrl+D` developer settings: states, gating,
   placement, responsive hiding, accessibility, persistence keys and verification checklist.
+- [`docs/lms/embed-github-pages.md`](docs/lms/embed-github-pages.md) — living spec for GitHub Pages
+  hosting (project site vs custom-domain base path) and iframe embed compatibility: required
+  sandbox/`allow` attributes, CORS requirement for opaque origins, browser test matrix, site-side
+  follow-ups, checklist and gates.

@@ -56,18 +56,17 @@ jobs:
       - name: Setup Pages
         id: pages
         uses: actions/configure-pages@v5
-        with:
-          # The production site is served from the root of its custom domain,
-          # not from /<repo>, so basePath must stay empty. Without this,
-          # configure-pages derives it from the repository name (`/<repo>`) and
-          # Next.js prefixes every chunk URL with it — the HTML loads, but every
-          # script 404s at /<repo>/_next/... while the files live at /_next/...
-          # For a GitHub Pages *project* site (no custom domain), remove the
-          # `base_path: ""` line instead so configure-pages supplies `/<repo>`
-          # and the build step feeds it to NEXT_PUBLIC_BASE_PATH (which both
-          # next.config.ts and the client wasm loader read).
-          base_path: ""
-          static_site_generator: next
+        # Leave the base path to configure-pages: it derives `base_path` from
+        # the repository's Pages site URL — `/<repo>` for a project site
+        # (https://<owner>.github.io/<repo>/) and `""` when a custom domain is
+        # configured in Settings -> Pages (https://example.com/). The build
+        # step feeds that output to NEXT_PUBLIC_BASE_PATH, which both
+        # next.config.ts (Next `basePath`) and the client wasm loader read.
+        #
+        # Do NOT pass `static_site_generator: next` or `base_path`: the v5
+        # action has no `base_path` input (it is an output), and its `next`
+        # generator only understands next.config.js/.mjs, so it would create a
+        # conflicting next.config.js next to this repo's next.config.ts.
       - name: Restore cache
         uses: actions/cache@v4
         with:
