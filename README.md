@@ -4,7 +4,7 @@ A local-only **audio player** with a Windows Media Player–inspired interface a
 audio-reactive WebGPU visualizers, built as a Next.js 16 static-export shell hosting a Rust
 **wgpu** crate compiled to WebAssembly.
 
-check it out here:[github pages site](https://sp4aceman.github.io/webaudioplayer/)
+check it out here: [github pages site](https://sp4aceman.github.io/webaudioplayer/)
 
 - Drag & drop local audio files anywhere onto the window (or use **Add files**) to build a
   playlist. Files stay on the device — playlist entries use in-memory object URLs; nothing is
