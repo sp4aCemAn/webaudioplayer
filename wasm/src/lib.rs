@@ -1,4 +1,4 @@
-//! WebGPU ("wgpu") raymarched rotating Mandelbulb renderer compiled to WebAssembly.
+//! WebGPU ("wgpu") audio-reactive visualizer compiled to WebAssembly.
 //!
 //! The crate exposes a small, self-contained JS API intended for the Next.js
 //! frontend:
@@ -9,6 +9,10 @@
 //!   alias [`WgpuHandle::destroy`]) to cancel the loop and release GPU
 //!   resources. Both methods are idempotent and safe to call from React
 //!   cleanup / StrictMode double-invocation.
+//! * [`WgpuHandle::set_mode`], [`WgpuHandle::set_audio`],
+//!   [`WgpuHandle::set_spectrum`] and [`WgpuHandle::set_playing`] — live
+//!   controls for the three render pipelines (Mandelbulb, Bars & Waves, Neon
+//!   Plasma) sharing one 320-byte uniform buffer. All are no-ops once stopped.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -26,9 +30,54 @@ const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     a: 1.0,
 };
 
-/// Scene shader (raymarched rotating Mandelbulb) kept in its own file so it
-/// is easy to read and tweak. Embedded into the wasm binary at compile time.
-const SHADER_SRC: &str = include_str!("shader.wgsl");
+/// All visualizer shaders concatenated into one WGSL module: common uniforms,
+/// vertex stage and helpers, followed by the three mode fragments. Embedded
+/// into the wasm binary at compile time.
+const SHADER_SRC: &str = concat!(
+    include_str!("common.wgsl"),
+    "\n",
+    include_str!("mandelbulb.wgsl"),
+    "\n",
+    include_str!("spectrum.wgsl"),
+    "\n",
+    include_str!("plasma.wgsl"),
+);
+
+/// Byte size of the single uniform buffer shared by all modes.
+const UNIFORM_SIZE: usize = 320;
+
+/// Number of spectrum bins copied from JS and stored in the uniform buffer.
+const SPECTRUM_BINS: usize = 64;
+
+/// Fragment entry points, indexed by visualizer mode id.
+const MODE_ENTRY_POINTS: [&str; 3] = ["fs_mandelbulb", "fs_spectrum", "fs_plasma"];
+
+/// Write one little-endian f32 into a packed uniform byte buffer.
+fn put_f32(bytes: &mut [u8; UNIFORM_SIZE], offset: usize, value: f32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Sanitise an audio/spectrum value to a finite 0..1 scalar.
+fn clamp_unit(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Clone the `Rc<RefCell<App>>` for `id` out of `APPS` and run `f` on it.
+/// Does nothing when the app is gone or the render loop has stopped.
+fn with_app(id: u32, f: impl FnOnce(&mut App)) {
+    let app = APPS.with(|apps| apps.borrow().get(&id).cloned());
+    if let Some(app) = app {
+        if let Ok(mut app) = app.try_borrow_mut() {
+            if !app.stopped {
+                f(&mut app);
+            }
+        }
+    }
+}
 
 thread_local! {
     /// Active render loops keyed by handle id. The RAF closure only captures
@@ -66,6 +115,67 @@ impl WgpuHandle {
     pub fn is_stopped(&self) -> bool {
         self.id.is_none()
     }
+
+    /// Switch visualizer mode: 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon
+    /// Plasma. Values above 2 fall back to 0. No-op once stopped.
+    pub fn set_mode(&mut self, mode: u32) {
+        let Some(id) = self.id else {
+            return;
+        };
+        with_app(id, |app| {
+            let next = if mode > 2 { 0 } else { mode as usize };
+            if app.mode != next {
+                app.mode = next;
+                // Restart the 0.5 s fade-in for the newly selected mode.
+                app.mode_time = 0.0;
+            }
+        });
+    }
+
+    /// Smoothed 0..1 audio analysis values. No-op once stopped.
+    pub fn set_audio(&mut self, level: f32, bass: f32, mid: f32, treble: f32, beat: f32) {
+        let Some(id) = self.id else {
+            return;
+        };
+        with_app(id, |app| {
+            app.audio = [
+                clamp_unit(level),
+                clamp_unit(bass),
+                clamp_unit(mid),
+                clamp_unit(treble),
+            ];
+            app.beat = clamp_unit(beat);
+        });
+    }
+
+    /// Up to 64 log-spaced spectrum bins (0..1). Missing bins are zeroed,
+    /// extras ignored, values clamped. No-op once stopped.
+    pub fn set_spectrum(&mut self, bins: &[f32]) {
+        let Some(id) = self.id else {
+            return;
+        };
+        with_app(id, |app| {
+            let count = bins.len().min(SPECTRUM_BINS);
+            for (index, slot) in app.spectrum.iter_mut().enumerate() {
+                *slot = if index < count {
+                    clamp_unit(bins[index])
+                } else {
+                    0.0
+                };
+            }
+        });
+    }
+
+    /// Whether audio is currently playing; drives idle animations. No-op once
+    /// stopped.
+    pub fn set_playing(&mut self, playing: bool) {
+        let Some(id) = self.id else {
+            return;
+        };
+        with_app(id, |app| {
+            app.playing = playing;
+        });
+    }
 }
 
 impl Drop for WgpuHandle {
@@ -80,13 +190,27 @@ struct App {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
+    /// One render pipeline per mode (index matches `mode`).
+    pipelines: Vec<wgpu::RenderPipeline>,
+    mode: usize,
+    /// Seconds since the last mode switch; drives the 0.5 s mode fade-in.
+    mode_time: f32,
+    /// level, bass, mid, treble (all 0..1).
+    audio: [f32; 4],
+    beat: f32,
+    playing: bool,
+    spectrum: [f32; SPECTRUM_BINS],
+    /// Decaying beat envelope derived from the latest `beat` value.
+    beat_energy: f32,
+    /// Audio-integrated rotation (misc.x), advanced by dt * level.
+    audio_rot: f32,
     bind_group: wgpu::BindGroup,
     uniform_buffer: wgpu::Buffer,
     config: wgpu::SurfaceConfiguration,
     raf: Option<Closure<dyn FnMut(f64)>>,
     raf_id: Option<i32>,
     started_at_ms: Option<f64>,
+    last_ts_ms: Option<f64>,
     stopped: bool,
 }
 
@@ -96,7 +220,8 @@ impl App {
     fn sync_size(&mut self) -> bool {
         let dpr_raw = self.window.device_pixel_ratio();
         let dpr = if dpr_raw.is_finite() && dpr_raw > 0.0 {
-            dpr_raw
+            // Clamp to 2x as a performance guard for hi-DPI displays.
+            dpr_raw.min(2.0)
         } else {
             1.0
         };
@@ -145,10 +270,39 @@ impl App {
                 0.0
             }
         };
-        let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
-        let mut bytes = [0u8; 16];
-        bytes[0..4].copy_from_slice(&elapsed.to_le_bytes());
-        bytes[4..8].copy_from_slice(&aspect.to_le_bytes());
+        // Seconds since the previous frame, clamped to 0..0.1 (also guards
+        // against first-frame and background-tab gaps).
+        let dt = match self.last_ts_ms {
+            Some(prev) => (((timestamp_ms - prev) / 1000.0) as f32).clamp(0.0, 0.1),
+            None => 0.0,
+        };
+        self.last_ts_ms = Some(timestamp_ms);
+        self.mode_time = (self.mode_time + dt).max(0.0);
+        self.audio_rot += dt * self.audio[0];
+        self.beat_energy = (self.beat_energy - dt * 4.0).max(self.beat);
+
+        // Pack the single 320-byte uniform buffer (little-endian, 16-byte
+        // aligned). Layout matches `struct Uniforms` in common.wgsl.
+        let mut bytes = [0u8; UNIFORM_SIZE];
+        put_f32(&mut bytes, 0, self.config.width as f32);
+        put_f32(&mut bytes, 4, self.config.height as f32);
+        put_f32(&mut bytes, 8, elapsed);
+        put_f32(&mut bytes, 12, dt);
+        put_f32(&mut bytes, 16, self.audio[0]);
+        put_f32(&mut bytes, 20, self.audio[1]);
+        put_f32(&mut bytes, 24, self.audio[2]);
+        put_f32(&mut bytes, 28, self.audio[3]);
+        put_f32(&mut bytes, 32, self.mode as f32);
+        put_f32(&mut bytes, 36, self.beat_energy);
+        put_f32(&mut bytes, 40, if self.playing { 1.0 } else { 0.0 });
+        put_f32(&mut bytes, 44, (self.mode_time / 0.5).clamp(0.0, 1.0));
+        put_f32(&mut bytes, 48, self.audio_rot);
+        put_f32(&mut bytes, 52, 0.0);
+        put_f32(&mut bytes, 56, 0.0);
+        put_f32(&mut bytes, 60, 0.0);
+        for (index, bin) in self.spectrum.iter().enumerate() {
+            put_f32(&mut bytes, 64 + index * 4, *bin);
+        }
         self.queue.write_buffer(&self.uniform_buffer, 0, &bytes);
 
         let frame = match self.surface.get_current_texture() {
@@ -195,7 +349,7 @@ impl App {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(&self.pipelines[self.mode]);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -287,7 +441,8 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
 
     let dpr_raw = window.device_pixel_ratio();
     let dpr = if dpr_raw.is_finite() && dpr_raw > 0.0 {
-        dpr_raw
+        // Clamp to 2x as a performance guard for hi-DPI displays.
+        dpr_raw.min(2.0)
     } else {
         1.0
     };
@@ -320,42 +475,71 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         source: wgpu::ShaderSource::Wgsl(SHADER_SRC.into()),
     });
 
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("wgpu_game pipeline"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
+    // Explicit bind group layout: one uniform buffer at binding 0, visible to
+    // the fragment stage. No storage buffers (downlevel WebGL2 limits).
+    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("wgpu_game bind group layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
     });
+
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("wgpu_game pipeline layout"),
+        bind_group_layouts: &[&bind_group_layout],
+        push_constant_ranges: &[],
+    });
+
+    // Three pipelines share the vertex entry `vs_main` and the uniform buffer;
+    // switching modes only swaps the active pipeline.
+    let pipelines: Vec<wgpu::RenderPipeline> = MODE_ENTRY_POINTS
+        .iter()
+        .map(|entry_point| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(&format!("wgpu_game pipeline ({entry_point})")),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry_point),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        })
+        .collect();
 
     let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("wgpu_game uniforms"),
-        size: 16,
+        size: UNIFORM_SIZE as u64,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
 
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("wgpu_game bind group"),
-        layout: &pipeline.get_bind_group_layout(0),
+        layout: &bind_group_layout,
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
             resource: uniform_buffer.as_entire_binding(),
@@ -368,11 +552,11 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         id
     });
 
-    // Start with identity-ish uniforms so the very first frame looks right
-    // even before the RAF timestamp initialises `started_at_ms`.
-    let aspect = width as f32 / height.max(1) as f32;
-    let mut initial = [0u8; 16];
-    initial[4..8].copy_from_slice(&aspect.to_le_bytes());
+    // Start with zeroed uniforms (except resolution) so the very first frame
+    // looks right even before the RAF timestamp initialises `started_at_ms`.
+    let mut initial = [0u8; UNIFORM_SIZE];
+    put_f32(&mut initial, 0, width as f32);
+    put_f32(&mut initial, 4, height as f32);
     queue.write_buffer(&uniform_buffer, 0, &initial);
 
     let app = Rc::new(RefCell::new(App {
@@ -381,13 +565,22 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         surface,
         device: device.clone(),
         queue,
-        pipeline,
+        pipelines,
+        mode: 0,
+        mode_time: 0.0,
+        audio: [0.0; 4],
+        beat: 0.0,
+        playing: false,
+        spectrum: [0.0; SPECTRUM_BINS],
+        beat_energy: 0.0,
+        audio_rot: 0.0,
         bind_group,
         uniform_buffer,
         config,
         raf: None,
         raf_id: None,
         started_at_ms: None,
+        last_ts_ms: None,
         stopped: false,
     }));
 
