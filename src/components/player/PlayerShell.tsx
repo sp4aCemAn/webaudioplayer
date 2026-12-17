@@ -11,6 +11,7 @@ import { PlaylistPanel } from "./PlaylistPanel";
 import { TitleBar } from "./TitleBar";
 import { Toasts } from "./Toasts";
 import { Toolbar } from "./Toolbar";
+import { TrackMetaPanel } from "./TrackMetaPanel";
 import { TransportBar } from "./TransportBar";
 import { VisualizerPanel } from "./VisualizerPanel";
 import { useDragAndDrop } from "./useDragAndDrop";
@@ -84,7 +85,7 @@ export default function PlayerShell() {
   }, [playlistOpen, closePlaylist]);
 
   return (
-    <main className="player" data-dragging={dragging ? "true" : "false"}>
+    <main className="player player--has-meta" data-dragging={dragging ? "true" : "false"}>
       <TitleBar
         className="player__title"
         playlistOpen={playlistOpen}
@@ -93,6 +94,7 @@ export default function PlayerShell() {
       />
       <Toolbar className="player__toolbar" mode={mode} onModeChange={setMode} />
       <VisualizerPanel className="player__visualizer" mode={mode} />
+      <TrackMetaPanel className="player__meta" />
       <TransportBar className="player__transport" />
       <PlaylistPanel
         className="player__playlist"

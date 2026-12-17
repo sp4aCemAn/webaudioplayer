@@ -12,6 +12,12 @@ export interface Track {
   url: string;
   title: string;
   artist: string | null;
+  /** Album tag, or null until/unless the file provides one. */
+  album: string | null;
+  /** Release year tag, or null until/unless the file provides one. */
+  year: string | null;
+  /** Genre tag, or null until/unless the file provides one. */
+  genre: string | null;
   /** Seconds, or null until probed. */
   duration: number | null;
   /** MIME type reported by the browser ("" when unknown). */

@@ -1,0 +1,137 @@
+/* Horizontal file-metadata details bar (desktop-only, under the visualizer). */
+
+.track-meta {
+  display: flex;
+  flex-direction: column;
+  height: clamp(100px, 15vh, 116px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 7px 12px 8px;
+  border-top: 1px solid var(--c-border);
+  border-bottom: 1px solid rgba(10, 18, 34, 0.9);
+  background:
+    linear-gradient(180deg, rgba(17, 29, 51, 0.92), rgba(11, 20, 36, 0.98)),
+    var(--c-frame);
+  box-shadow:
+    inset 0 1px 0 var(--c-border-hi),
+    0 -2px 10px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--c-text);
+}
+
+.track-meta__header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin: 0 0 5px;
+}
+
+.track-meta__heading {
+  margin: 0;
+  color: var(--c-text-dim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.track-meta__heading::after {
+  content: "";
+  display: inline-block;
+  width: 28px;
+  height: 1px;
+  margin-left: 8px;
+  vertical-align: middle;
+  background: linear-gradient(90deg, var(--c-accent-hi), transparent);
+}
+
+.track-meta__list {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px 12px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.track-meta__field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.track-meta__label {
+  margin: 0;
+  color: var(--c-text-dim);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.track-meta__value {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-meta__field--primary .track-meta__value {
+  color: #f2f7ff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.track-meta__empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--c-text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* Hidden by default (narrow/tablet and compact/embed layouts). */
+.player__meta {
+  display: none;
+}
+
+/*
+ * Desktop only: add a metadata row between the visualizer and the transport
+ * bar so the visualizer takes less vertical space. Higher specificity than
+ * `.player` in globals.css so this wins regardless of stylesheet order.
+ */
+@media (min-width: 880px) and (min-height: 521px) {
+  .player.player--has-meta {
+    grid-template-columns: minmax(0, 1fr) var(--w-playlist);
+    grid-template-rows: var(--h-title) var(--h-toolbar) minmax(0, 1fr) auto var(--h-transport);
+    grid-template-areas:
+      "title title"
+      "toolbar playlist"
+      "visualizer playlist"
+      "meta playlist"
+      "transport transport";
+  }
+
+  .player.player--has-meta .player__meta {
+    display: flex;
+    grid-area: meta;
+  }
+}
