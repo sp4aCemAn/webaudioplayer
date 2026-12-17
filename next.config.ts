@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(process.cwd()),
   },
+  // Dev-only resources (/_next/* chunks, HMR, error overlay) are blocked unless
+  // the host used in the browser is allowlisted. Next already allows
+  // localhost, **.localhost and the server hostname; add loopback IPs and
+  // mDNS names so http://127.0.0.1:3000 and http://<machine>.local:3000 work.
+  allowedDevOrigins: ["127.0.0.1", "0.0.0.0", "**.local"],
 };
 
 export default nextConfig;
