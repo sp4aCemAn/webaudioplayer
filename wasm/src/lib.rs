@@ -10,9 +10,10 @@
 //!   resources. Both methods are idempotent and safe to call from React
 //!   cleanup / StrictMode double-invocation.
 //! * [`WgpuHandle::set_mode`], [`WgpuHandle::set_audio`],
-//!   [`WgpuHandle::set_spectrum`] and [`WgpuHandle::set_playing`] — live
-//!   controls for the four render pipelines (Mandelbulb, Warp Tunnel, Neon
-//!   Plasma, Julia) sharing one 320-byte uniform buffer. All are no-ops once stopped.
+//!   [`WgpuHandle::set_spectrum`], [`WgpuHandle::set_playing`] and
+//!   [`WgpuHandle::set_dev_param`] — live controls for the four render
+//!   pipelines (Mandelbulb, Warp Tunnel, Neon Plasma, Julia) sharing one
+//!   384-byte uniform buffer. All are no-ops once stopped.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -46,7 +47,22 @@ const SHADER_SRC: &str = concat!(
 );
 
 /// Byte size of the single uniform buffer shared by all modes.
-const UNIFORM_SIZE: usize = 320;
+const UNIFORM_SIZE: usize = 384;
+
+/// Dev slider modes (0..=3) and params per mode (4). Keep in sync with
+/// `src/lib/visualizer/params.ts` and `DEV_DEFAULTS`.
+const DEV_MODE_COUNT: usize = 4;
+const DEV_PARAM_COUNT: usize = 4;
+const DEV_DEFAULTS: [[f32; 4]; 4] = [
+    // 0 Mandelbulb: power, spin, morph, camera
+    [8.0, 1.0, 1.0, 2.9],
+    // 1 Warp Tunnel: warp, heat scale, speed, curves
+    [1.0, 1.0, 1.0, 1.0],
+    // 2 Neon Plasma: warp, scale, hue, speed
+    [1.0, 1.0, 0.0, 1.0],
+    // 3 Julia: brightness, orbit speed, color spread, bass zoom
+    [1.0, 3.0, 0.6, 0.8],
+];
 
 /// Number of spectrum bins copied from JS and stored in the uniform buffer.
 const SPECTRUM_BINS: usize = 64;
@@ -173,6 +189,21 @@ impl WgpuHandle {
         });
     }
 
+    /// Set one dev visualizer slider: `mode` 0..3, `index` 0..3. Values are
+    /// stored verbatim (finite only; slider ranges live in the UI). No-op once
+    /// stopped.
+    pub fn set_dev_param(&mut self, mode: u32, index: u32, value: f32) {
+        let Some(id) = self.id else {
+            return;
+        };
+        if !value.is_finite() || mode as usize >= DEV_MODE_COUNT || index as usize >= DEV_PARAM_COUNT {
+            return;
+        }
+        with_app(id, |app| {
+            app.dev_params[mode as usize][index as usize] = value;
+        });
+    }
+
     /// Whether audio is currently playing; drives idle animations. No-op once
     /// stopped.
     pub fn set_playing(&mut self, playing: bool) {
@@ -209,6 +240,8 @@ struct App {
     spectrum: [f32; SPECTRUM_BINS],
     /// Decaying beat envelope derived from the latest `beat` value.
     beat_energy: f32,
+    /// Dev slider values per mode (written into `mode_params` at offset 320).
+    dev_params: [[f32; 4]; 4],
     /// Audio-integrated rotation (misc.x), advanced by dt * level.
     audio_rot: f32,
     /// Audio-integrated mid energy (misc.y), advanced by dt * mid; drives the
@@ -292,7 +325,7 @@ impl App {
         self.mid_rot += dt * self.audio[2];
         self.beat_energy = (self.beat_energy - dt * 4.0).max(self.beat);
 
-        // Pack the single 320-byte uniform buffer (little-endian, 16-byte
+        // Pack the single 384-byte uniform buffer (little-endian, 16-byte
         // aligned). Layout matches `struct Uniforms` in common.wgsl.
         let mut bytes = [0u8; UNIFORM_SIZE];
         put_f32(&mut bytes, 0, self.config.width as f32);
@@ -313,6 +346,15 @@ impl App {
         put_f32(&mut bytes, 60, 0.0);
         for (index, bin) in self.spectrum.iter().enumerate() {
             put_f32(&mut bytes, 64 + index * 4, *bin);
+        }
+        for mode in 0..DEV_MODE_COUNT {
+            for index in 0..DEV_PARAM_COUNT {
+                put_f32(
+                    &mut bytes,
+                    320 + mode * 16 + index * 4,
+                    self.dev_params[mode][index],
+                );
+            }
         }
         self.queue.write_buffer(&self.uniform_buffer, 0, &bytes);
 
@@ -568,6 +610,15 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
     let mut initial = [0u8; UNIFORM_SIZE];
     put_f32(&mut initial, 0, width as f32);
     put_f32(&mut initial, 4, height as f32);
+    for mode in 0..DEV_MODE_COUNT {
+        for index in 0..DEV_PARAM_COUNT {
+            put_f32(
+                &mut initial,
+                320 + mode * 16 + index * 4,
+                DEV_DEFAULTS[mode][index],
+            );
+        }
+    }
     queue.write_buffer(&uniform_buffer, 0, &initial);
 
     let app = Rc::new(RefCell::new(App {
@@ -584,6 +635,7 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<WgpuHandle, JsValue> {
         playing: false,
         spectrum: [0.0; SPECTRUM_BINS],
         beat_energy: 0.0,
+        dev_params: DEV_DEFAULTS,
         audio_rot: 0.0,
         mid_rot: 0.0,
         bind_group,

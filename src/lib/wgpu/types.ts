@@ -29,6 +29,8 @@ export interface WgpuHandle {
   set_spectrum(bins: Float32Array | readonly number[]): void;
   /** Drives idle animations. No-op once stopped. */
   set_playing(playing: boolean): void;
+  /** Dev visualizer slider: mode 0..3, index 0..3 (see lib/visualizer/params.ts). */
+  set_dev_param(mode: number, index: number, value: number): void;
 }
 
 /** Shape of the global `wasm_bindgen` value defined by the classic script. */
