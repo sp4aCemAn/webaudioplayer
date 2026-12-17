@@ -9,8 +9,9 @@ audio-reactive WebGPU visualizers, built as a Next.js 16 static-export shell hos
   uploaded or sent over the network.
 - Classic WMP-style chrome: blue-steel title/toolbar, central "Now Playing" visualization,
   silver transport bar, and a playlist panel, with responsive desktop/mobile layout.
-- Three WebGPU visualizers that react to the audio spectrum and beat: **Mandelbulb** (raymarched
-  signed-distance-field fractal), **Bars & Waves**, and **Neon Plasma**.
+- Four WebGPU visualizers that react to the audio spectrum and beat: **Mandelbulb** (raymarched
+  signed-distance-field fractal), **Bars & Waves**, **Neon Plasma**, and **Julia** (audio-reactive
+  Julia set fractal transposed from the `audiovisualizer` project).
 - Playback uses a single native `HTMLAudioElement` routed through Web Audio
   (`AnalyserNode` before a `GainNode`) when available, falling back to element volume if Web Audio
   is unavailable.
@@ -32,9 +33,11 @@ wasm/                     Rust wgpu 27 crate (wasm-pack --target no-modules)
   src/mandelbulb.wgsl     Mandelbulb SDF raymarcher (mode 0)
   src/spectrum.wgsl       Bars & Waves (mode 1)
   src/plasma.wgsl         Neon Plasma (mode 2)
+  src/julia.wgsl          Julia set fractal (mode 3)
 scripts/build-wasm.sh     Builds wasm/ into public/wasm/
 public/wasm/              Generated wasm artifacts (gitignored)
 docs/lms/audio-player.md  Architecture/implementation plan for the audio player (LMS)
+docs/lms/julia-visualizer.md  Living spec for the Julia visualizer (mode 3)
 Dockerfile                wasm / deps / builder / runner / dev stages
 nginx.conf                Unprivileged static server config for the production image
 docker-compose.yaml       Dev service (host port 3001 → container 3000)
@@ -112,6 +115,10 @@ All shader code is in `wasm/src/*.wgsl`:
   scale pulse, beat camera push-in, rim/glow/colour shifts.
 - `spectrum.wgsl` — 64 log-spaced bars, centre ring and reflections driven by the analyser.
 - `plasma.wgsl` — domain-warped fbm plasma driven by bass/level/mid/beat.
+- `julia.wgsl` — escape-time Julia set fractal (mode 3, transposed from `audiovisualizer`) with
+  tunables as constants at the top (max iterations, colour spread, orbit speed, bass zoom, radius
+  scale). Audio drives zoom, orbit/parameter `c`, hue, palette spread and brightness; see
+  [`docs/lms/julia-visualizer.md`](docs/lms/julia-visualizer.md).
 
 Edit them, rebuild the wasm (`npm run build:wasm` or `make wasm`), and reload. In the Docker dev
 stack, rebuild inside the container and reload:
@@ -197,6 +204,7 @@ configure-pages supplies the base path.
 
 ## Docs
 
-The audio-player architecture and implementation plan lives in
-[`docs/lms/audio-player.md`](docs/lms/audio-player.md) (GLM-5.4 plan, implemented by DeepSeek
-V4.1 Flash 1214 workstreams).
+- [`docs/lms/audio-player.md`](docs/lms/audio-player.md) — audio-player architecture and
+  implementation plan (GLM-5.4 plan, implemented by DeepSeek V4.1 Flash 1214 workstreams).
+- [`docs/lms/julia-visualizer.md`](docs/lms/julia-visualizer.md) — living spec for the transposed
+  Julia visualizer (mode 3): math, audio-reactive dynamics, tunables and integration notes.
