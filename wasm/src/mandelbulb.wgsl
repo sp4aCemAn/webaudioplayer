@@ -3,8 +3,12 @@
 // The scene is drawn by a full-screen triangle whose fragment shader casts one
 // camera ray per pixel, sphere-traces it against a Mandelbulb distance
 // estimator, and shades the hit. With all audio inputs at zero this reduces to
-// the original Mandelbulb look; audio adds rotation energy, a bass scale pulse,
-// a beat camera push-in, rim/glow boosts and a body colour shift.
+// the original power-8 Mandelbulb look; audio also morphs the bulb's
+// proportions directly in the SDF domain: dynamic triplex power, anisotropic
+// stretch/squeeze, an XZ twist along height and a sine domain wobble (bass
+// sustains the wobble, beat gives a sharp morph pulse, mid/treble add shape
+// character). Audio additionally adds rotation energy, a bass scale pulse, a beat
+// camera push-in, rim/glow boosts and a body colour shift.
 //
 // Units: the Mandelbulb is centred at the origin with a radius of roughly 1.2.
 // All colours are linear-space values; the GPU performs linear -> sRGB on write.
@@ -17,6 +21,50 @@
 const BULB_MANDELBULB_POWER: f32 = 8.0; // Triplex exponent.
 const BULB_MAX_ITERATIONS: i32 = 8; // Fractal iterations per distance estimate.
 const BULB_ESCAPE_RADIUS: f32 = 2.0; // Bail-out radius of the triplex iteration.
+
+// --- Audio-driven morphology (proportions) ----------------------------------
+// Every term is zero (or an identity transform) when all audio inputs are 0,
+// so silence falls back to the power-8 Mandelbulb above.
+// Dynamic triplex power: base + bass/beat/mid/treble offsets, clamped to a
+// safe range. Bass/beat raise the power (spikier lobes); mid lowers it
+// (blobbier, rounder bulb); treble adds a little crisp detail.
+const BULB_POWER_MIN: f32 = 4.5;
+const BULB_POWER_MAX: f32 = 13.0;
+const BULB_BASS_POWER: f32 = 1.8;
+const BULB_BEAT_POWER: f32 = 2.4;
+const BULB_MID_POWER: f32 = -1.0;
+const BULB_TREBLE_POWER: f32 = 0.5;
+
+// Anisotropic stretch/squash: stretch Y while squeezing XZ on bass/beat, and
+// let mid skew X against Z for an asymmetric silhouette. Per-axis domain
+// scales are clamped so the shape never collapses; the SDF distance is scaled
+// by the smallest axis scale to stay conservative for sphere tracing.
+const BULB_STRETCH_BASS_Y: f32 = 0.22;
+const BULB_STRETCH_BEAT_Y: f32 = 0.26;
+const BULB_SQUEEZE_BASS_XZ: f32 = 0.10;
+const BULB_SQUEEZE_BEAT_XZ: f32 = 0.12;
+const BULB_ASYMMETRY_MID: f32 = 0.10;
+const BULB_SCALE_MIN: f32 = 0.65;
+
+// Twist: rotate the XZ cross-section around Y by p.y * twist, with a slow
+// time wobble so sustained audio keeps swirling. Clamped to a maximum shear.
+const BULB_TWIST_BASS: f32 = 0.55;
+const BULB_TWIST_BEAT: f32 = 0.85;
+const BULB_TWIST_MID: f32 = 0.30;
+const BULB_TWIST_TIME_SPEED: f32 = 1.7;
+const BULB_TWIST_TIME_AMOUNT: f32 = 0.20;
+const BULB_TWIST_MAX: f32 = 1.1;
+const BULB_TWIST_DE_DAMP: f32 = 0.45; // Conservative DE shrink per rad of twist.
+
+// Domain wobble/ripple: p += amp * sin(freq * p + phase) per axis, with a
+// drifting phase. Amplitude blends all four bands; zero at silence.
+const BULB_WOBBLE_BASS: f32 = 0.035;
+const BULB_WOBBLE_BEAT: f32 = 0.045;
+const BULB_WOBBLE_LEVEL: f32 = 0.015;
+const BULB_WOBBLE_TREBLE: f32 = 0.012;
+const BULB_WOBBLE_FREQ: f32 = 3.2;
+const BULB_WOBBLE_SPEED: f32 = 2.3;
+const BULB_WOBBLE_DAMP: f32 = 0.6; // Conservative DE shrink for the warp Lipschitz bound.
 
 // --- Sphere tracing ---------------------------------------------------------
 const BULB_MAX_STEPS: i32 = 96; // Max march steps per ray.
@@ -85,13 +133,23 @@ fn bulb_rotate_x(v: vec3<f32>, angle: f32) -> vec3<f32> {
     return vec3<f32>(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
 }
 
-/// Mandelbulb distance estimator for triplex power `BULB_MANDELBULB_POWER`.
+/// Mandelbulb distance estimator with audio-driven triplex power.
 ///
 /// Audio reactivity: the domain point is divided by 1 + 0.06 * bass (scale
 /// pulse) and the Y spin is boosted by the audio-integrated rotation misc.x.
-/// With audio at zero this is the original estimator.
+/// The domain is then morphed by an anisotropic stretch/squash, an XZ twist
+/// along height and a sine wobble, and the triplex exponent itself shifts with
+/// bass/beat/mid/treble. The returned distance is damped conservatively for
+/// the domain transforms so sphere tracing stays stable. With audio at zero
+/// every morph term vanishes and this is the original estimator.
 fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
-    let scale_pulse = 1.0 + 0.06 * u.audio.y;
+    let level = clamp(u.audio.x, 0.0, 1.0);
+    let bass = clamp(u.audio.y, 0.0, 1.0);
+    let mid = clamp(u.audio.z, 0.0, 1.0);
+    let treble = clamp(u.audio.w, 0.0, 1.0);
+    let beat = clamp(u.params.y, 0.0, 1.0);
+
+    let scale_pulse = 1.0 + 0.06 * bass;
     let p_scaled = p_world / scale_pulse;
 
     // Spin about Y, plus a slower tumble about X so more of the bulb is seen.
@@ -99,7 +157,58 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
         p_scaled,
         u.time * BULB_OBJECT_SPIN_SPEED + u.misc.x * 0.6,
     );
-    let p = bulb_rotate_x(p_spun, u.time * BULB_OBJECT_TUMBLE_SPEED);
+    var p = bulb_rotate_x(p_spun, u.time * BULB_OBJECT_TUMBLE_SPEED);
+
+    // Anisotropic stretch/squash: stretch Y on bass/beat, squeeze XZ, and let
+    // mid skew X against Z. Squeezing the domain makes the bulb taller.
+    let s_y = max(
+        BULB_SCALE_MIN,
+        1.0 + bass * BULB_STRETCH_BASS_Y + beat * BULB_STRETCH_BEAT_Y,
+    );
+    let s_xz = 1.0 - bass * BULB_SQUEEZE_BASS_XZ - beat * BULB_SQUEEZE_BEAT_XZ;
+    let s_x = max(BULB_SCALE_MIN, s_xz + mid * BULB_ASYMMETRY_MID);
+    let s_z = max(BULB_SCALE_MIN, s_xz - mid * BULB_ASYMMETRY_MID);
+    p = vec3<f32>(p.x / s_x, p.y / s_y, p.z / s_z);
+
+    // Twist the XZ cross-section proportional to height.
+    let twist_osc = 1.0 + BULB_TWIST_TIME_AMOUNT * sin(u.time * BULB_TWIST_TIME_SPEED);
+    let twist = clamp(
+        (bass * BULB_TWIST_BASS + beat * BULB_TWIST_BEAT + mid * BULB_TWIST_MID)
+            * twist_osc,
+        -BULB_TWIST_MAX,
+        BULB_TWIST_MAX,
+    );
+    p = bulb_rotate_y(p, p.y * twist);
+
+    // Sine domain wobble/ripple (amplitude is zero at silence).
+    let wobble_amp = bass * BULB_WOBBLE_BASS
+        + beat * BULB_WOBBLE_BEAT
+        + level * BULB_WOBBLE_LEVEL
+        + treble * BULB_WOBBLE_TREBLE;
+    let wobble_phase = u.time * BULB_WOBBLE_SPEED;
+    let wp = p;
+    p = wp + wobble_amp * vec3<f32>(
+        sin(wp.y * BULB_WOBBLE_FREQ + wobble_phase),
+        sin(wp.z * BULB_WOBBLE_FREQ + wobble_phase * 1.3),
+        sin(wp.x * BULB_WOBBLE_FREQ + wobble_phase * 0.7),
+    );
+
+    // Conservative distance damping for the non-rigid domain transforms.
+    let min_scale = min(s_x, min(s_y, s_z));
+    let wobble_lip = 1.0 + wobble_amp * BULB_WOBBLE_FREQ * BULB_WOBBLE_DAMP;
+    let twist_lip = 1.0 + abs(twist) * BULB_TWIST_DE_DAMP;
+    let de_scale = min_scale / (wobble_lip * twist_lip);
+
+    // Dynamic triplex power: equals BULB_MANDELBULB_POWER at silence.
+    let power = clamp(
+        BULB_MANDELBULB_POWER
+            + bass * BULB_BASS_POWER
+            + beat * BULB_BEAT_POWER
+            + mid * BULB_MID_POWER
+            + treble * BULB_TREBLE_POWER,
+        BULB_POWER_MIN,
+        BULB_POWER_MAX,
+    );
 
     // Triplex iteration: z -> z^power + p, tracking the derivative dr.
     var z = p;
@@ -115,12 +224,12 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
         let theta = acos(clamp(z.z / r_safe, -1.0, 1.0));
         let phi = atan2(z.y, z.x);
 
-        let r_pow = pow(r_safe, BULB_MANDELBULB_POWER);
+        let r_pow = pow(r_safe, power);
         // Derivative of z^power along the iteration: power * r^(power-1) * dr + 1.
-        dr = r_pow * BULB_MANDELBULB_POWER * dr / r_safe + 1.0;
+        dr = r_pow * power * dr / r_safe + 1.0;
 
-        let theta_p = theta * BULB_MANDELBULB_POWER;
-        let phi_p = phi * BULB_MANDELBULB_POWER;
+        let theta_p = theta * power;
+        let phi_p = phi * power;
         let sin_theta = sin(theta_p);
 
         z = r_pow * vec3<f32>(
@@ -132,7 +241,7 @@ fn bulb_mandelbulb_de(p_world: vec3<f32>) -> f32 {
 
     // Final radius guards against log(0) / division by zero at the origin.
     let final_r = max(length(z), 1e-6);
-    let dist = 0.5 * log(final_r) * final_r / max(dr, 1e-6);
+    let dist = 0.5 * log(final_r) * final_r / max(dr, 1e-6) * de_scale;
     // Keep the estimate finite even for extreme parameter choices.
     return select(dist, 0.0, !(dist == dist));
 }
