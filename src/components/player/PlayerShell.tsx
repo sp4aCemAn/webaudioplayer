@@ -19,7 +19,7 @@ import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 
 export default function PlayerShell() {
   const engine = getAudioEngine();
-  const [mode, setMode] = useState<VisualizerModeId>(0);
+  const [mode, setMode] = useState<VisualizerModeId>(VISUALIZER_MODES[0].id);
   const [playlistOpen, setPlaylistOpen] = useState(false);
   const playlistToggleRef = useRef<HTMLButtonElement>(null);
 
