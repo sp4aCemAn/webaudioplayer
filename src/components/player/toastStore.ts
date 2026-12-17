@@ -53,9 +53,9 @@ export function dismissToast(id: number): void {
   emit();
 }
 
-export function pushToast(text: string, kind: ToastKind = "info"): void {
+export function pushToast(text: string, kind: ToastKind = "info"): number {
   const message = text.trim();
-  if (!message) return;
+  if (!message) return -1;
 
   const id = nextId++;
   const previous = toasts;
@@ -77,4 +77,6 @@ export function pushToast(text: string, kind: ToastKind = "info"): void {
     }, TOAST_DURATION_MS);
     timers.set(id, timer);
   }
+
+  return id;
 }

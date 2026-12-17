@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getAudioEngine } from "@/lib/audio/engine";
+import { fetchSongFile } from "@/lib/audio/srcFetch";
+import { validateSrcParam } from "@/lib/audio/srcParam";
 import { VISUALIZER_MODES, type VisualizerModeId } from "@/lib/visualizer/modes";
 
 import { addFilesWithFeedback } from "./addFiles";
 import { DropOverlay } from "./DropOverlay";
+import { dismissToast, pushToast } from "./toastStore";
 import { PlaylistPanel } from "./PlaylistPanel";
 import { TitleBar } from "./TitleBar";
 import { Toasts } from "./Toasts";
@@ -28,6 +31,44 @@ export default function PlayerShell() {
     [engine],
   );
   const dragging = useDragAndDrop(handleFiles);
+
+  // Load a remote song named by ?src= after mount, feeding the File through
+  // the same intake as drag/drop and file-picker adds. Never autoplays.
+  useEffect(() => {
+    let raw: string | null;
+    try {
+      raw = new URLSearchParams(window.location.search).get("src");
+    } catch {
+      return;
+    }
+    if (raw === null) return;
+
+    const validation = validateSrcParam(raw);
+    if (!validation.ok) {
+      pushToast(validation.reason, "error");
+      return;
+    }
+
+    const controller = new AbortController();
+    const loadingToastId = pushToast("Loading song…", "info");
+    void fetchSongFile(validation.url, controller.signal)
+      .then((file) => {
+        dismissToast(loadingToastId);
+        if (controller.signal.aborted) return;
+        handleFiles([file]);
+      })
+      .catch((error: unknown) => {
+        dismissToast(loadingToastId);
+        if (controller.signal.aborted) return;
+        const message = error instanceof Error && error.message ? error.message : "unknown error";
+        pushToast(`Couldn't load song: ${message}`, "error");
+      });
+
+    return () => {
+      controller.abort();
+      dismissToast(loadingToastId);
+    };
+  }, [handleFiles]);
 
   const cycleMode = useCallback(
     () => setMode((current) => ((current + 1) % VISUALIZER_MODES.length) as VisualizerModeId),
