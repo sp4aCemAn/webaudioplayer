@@ -25,11 +25,14 @@
 
 .toolbar__segmented {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 2px;
   min-width: 0;
+  max-width: 100%;
   padding: 2px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid #0d1626;
   border-radius: var(--r-md);
   background: rgba(5, 10, 20, 0.55);
@@ -84,6 +87,22 @@
   .toolbar {
     gap: 8px;
     padding: 0 8px;
+  }
+
+  .toolbar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .toolbar__segmented {
+    flex: 0 1 auto;
   }
 
   .toolbar__segment {

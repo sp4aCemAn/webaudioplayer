@@ -25,12 +25,14 @@ const HUD_TITLES: Record<VisualizerModeId, string> = {
   0: "wgpu mandelbulb",
   1: "wgpu bars & waves",
   2: "wgpu neon plasma",
+  3: "wgpu julia",
 };
 
 const ARIA_LABELS: Record<VisualizerModeId, string> = {
   0: "Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions",
   1: "Audio-reactive WebGPU render of frequency bars, waves and a glowing centre ring",
   2: "Audio-reactive WebGPU render of neon plasma with domain-warped noise",
+  3: "Audio-reactive WebGPU render of a Julia set fractal",
 };
 
 export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
