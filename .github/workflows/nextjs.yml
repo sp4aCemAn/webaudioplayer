@@ -10,11 +10,9 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
+# Default to read-only; the deploy job requests Pages/id-token permissions.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
 # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
@@ -25,35 +23,33 @@ concurrency:
 jobs:
   # Build job
   build:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # Next.js 16 requires Node >= 20.9; Node 22 is a safe LTS choice.
-          node-version: "22"
+          # Next.js 16 requires Node >= 20.9; Node 24 matches the Docker production build.
+          node-version: "24"
           cache: npm
       - name: Setup Rust
-        # Toolchain version comes from the action ref; wgpu 27 has MSRV 1.88.
-        uses: dtolnay/rust-toolchain@1.90.0
+        # Branch ref pinned to its commit SHA; wgpu 27 has MSRV 1.88.
+        uses: dtolnay/rust-toolchain@532739a547c01aa70c7d8df1c06fd72b37f86102 # 1.90.0
         with:
           targets: wasm32-unknown-unknown
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "wasm -> target"
       - name: Install wasm-pack
-        run: |
-          mkdir -p "$HOME/.cargo/bin"
-          curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v0.15.2/wasm-pack-v0.15.2-x86_64-unknown-linux-musl.tar.gz" \
-            | tar -xz -C /tmp
-          mv /tmp/wasm-pack-v0.15.2-x86_64-unknown-linux-musl/wasm-pack "$HOME/.cargo/bin/"
-          wasm-pack --version
+        run: bash scripts/install-wasm-pack.sh 0.15.2 "$HOME/.cargo/bin"
       - name: Setup Pages
         id: pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         with:
           # Enabling Pages requires a token other than GITHUB_TOKEN (a PAT with
           # `repo` or `pages: write`, or a GitHub App with
@@ -75,7 +71,7 @@ jobs:
         #   would create a conflicting next.config.js beside this repo's
         #   next.config.ts.
       - name: Restore cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .next/cache
@@ -95,18 +91,23 @@ jobs:
       - name: Upload artifact
         # Artifact deployments are served as-is (no Jekyll processing), so
         # `_next/` needs no `.nojekyll` bypass and out/ has no hidden files.
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ./out
 
   # Deployment job
   deploy:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: build
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

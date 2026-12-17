@@ -9,18 +9,16 @@
 # static musl release and selects the musl wasm-bindgen build on Linux for
 # both x86_64 and aarch64 (0.13/0.14 picked glibc builds that fail on Alpine).
 # ============================================
-FROM docker.io/library/rust:1.90-alpine3.22 AS rust-wasm-toolchain
+FROM docker.io/library/rust:1.90-alpine3.22@sha256:b4b54b176a74db7e5c68fdfe6029be39a02ccbcfe72b6e5a3e18e2c61b57ae26 AS rust-wasm-toolchain
 
 ARG WASM_PACK_VERSION=0.15.2
 
+COPY scripts/install-wasm-pack.sh /tmp/install-wasm-pack.sh
+
 RUN apk add --no-cache bash curl ca-certificates musl-dev \
     && rustup target add wasm32-unknown-unknown \
-    && ARCH="$(uname -m)" \
-    && curl -fsSL "https://github.com/wasm-bindgen/wasm-pack/releases/download/v${WASM_PACK_VERSION}/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl.tar.gz" \
-       | tar -xz -C /tmp \
-    && mv "/tmp/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl/wasm-pack" /usr/local/bin/wasm-pack \
-    && rm -rf "/tmp/wasm-pack-v${WASM_PACK_VERSION}-${ARCH}-unknown-linux-musl" \
-    && wasm-pack --version
+    && bash /tmp/install-wasm-pack.sh "${WASM_PACK_VERSION}" /usr/local/bin \
+    && rm -f /tmp/install-wasm-pack.sh
 
 # ============================================
 # Stage: wasm
@@ -45,7 +43,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # Stage: deps
 # Installs Node dependencies from the lockfile with a warm npm cache.
 # ============================================
-FROM docker.io/library/node:24-alpine3.22 AS deps
+FROM docker.io/library/node:24-alpine3.22@sha256:191c9f0080fcbbc6547a85dc0ff7988072214a355aabdc1d2ec55a7dae5eea8a AS deps
 
 WORKDIR /app
 
@@ -58,7 +56,7 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 # Stage: builder
 # Builds the static Next.js export into out/.
 # ============================================
-FROM docker.io/library/node:24-alpine3.22 AS builder
+FROM docker.io/library/node:24-alpine3.22@sha256:191c9f0080fcbbc6547a85dc0ff7988072214a355aabdc1d2ec55a7dae5eea8a AS builder
 
 WORKDIR /app
 
@@ -77,7 +75,7 @@ RUN --mount=type=cache,target=/app/.next/cache,sharing=locked \
 # Stage: runner
 # Serves the static export with unprivileged nginx on port 8080.
 # ============================================
-FROM docker.io/library/nginx:1.28.0-alpine3.21 AS runner
+FROM docker.io/library/nginx:1.28.0-alpine3.21@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284 AS runner
 
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=builder --chown=nginx:nginx /app/out /usr/share/nginx/html
