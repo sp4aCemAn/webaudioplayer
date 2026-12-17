@@ -81,7 +81,8 @@ function DevSettingsPanel({
   const paramDefs = VISUALIZER_PARAMS[mode];
   const values = paramValues ?? paramDefs.map((param) => param.default);
 
-  // Escape closes the popover (leaves dev settings enabled so the button stays).
+  // Escape closes the popover (leaves dev settings enabled so Ctrl+D / the
+  // button can reopen it).
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") {

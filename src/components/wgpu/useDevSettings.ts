@@ -5,7 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 const DEV_ENABLED_KEY = "player:dev";
 const STATUS_BOX_KEY = "player:dev:status-box";
 
-const EDITABLE_SELECTOR = "input, textarea, select, [contenteditable]";
+// Text-entry controls swallow Ctrl+D so typing shortcuts never toggle the dev
+// panel. Non-text inputs (range sliders, checkboxes, buttons) stay transparent
+// so the shortcut still works while a dev slider or status-box checkbox has
+// focus in compact/embed layouts, where there is no visible toggle button.
+const EDITABLE_SELECTOR = [
+  "textarea",
+  "select",
+  "[contenteditable]:not([contenteditable='false'])",
+  "input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit']):not([type='reset']):not([type='file']):not([type='color']):not([type='image']):not([type='hidden'])",
+].join(", ");
 
 function readStorage(key: string): string | null {
   try {

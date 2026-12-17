@@ -321,10 +321,37 @@
   outline-offset: 1px;
 }
 
-/* Compact/embed layouts: keep the visualizer clean, hide dev controls. */
+/* Compact/embed layouts: hide the toggle button to keep the visualizer clean,
+   but Ctrl+D still opens the panel. Fit the panel within the visualizer bounds
+   and keep it scrollable so every control stays reachable on tiny viewports. */
 @media (max-width: 520px), (max-height: 520px) {
-  .dev-toggle,
-  .dev-panel {
+  .dev-toggle {
     display: none;
+  }
+
+  .dev-panel {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: auto;
+    width: min(240px, calc(100% - 12px));
+    max-height: none;
+    padding: 6px 7px;
+    font-size: 9.5px;
+    line-height: 1.35;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Ultra-short/tiny embeds: tighten margins and padding further; the panel
+   remains scrollable because top + bottom pin it inside the visualizer. */
+@media (max-height: 280px), (max-width: 300px) {
+  .dev-panel {
+    top: max(4px, env(safe-area-inset-top));
+    right: max(4px, env(safe-area-inset-right));
+    bottom: max(4px, env(safe-area-inset-bottom));
+    width: min(240px, calc(100% - 8px));
+    padding: 4px 6px;
+    line-height: 1.3;
   }
 }
