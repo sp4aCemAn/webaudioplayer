@@ -199,7 +199,7 @@ constants in `wasm/src/julia.wgsl`):
   + pygame blit.
 - No storage buffers are used (device limits remain
   `downlevel_webgl2_defaults`).
-- Modes 0–2 (`fs_mandelbulb`, `fs_spectrum`, `fs_plasma`) are unchanged.
+- Modes 0–2 (`fs_mandelbulb`, `fs_tunnel`, `fs_plasma`) are unchanged.
 
 ### 5.2 Shared uniform instead of `Params`
 

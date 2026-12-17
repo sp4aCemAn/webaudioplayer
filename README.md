@@ -10,7 +10,7 @@ audio-reactive WebGPU visualizers, built as a Next.js 16 static-export shell hos
 - Classic WMP-style chrome: blue-steel title/toolbar, central "Now Playing" visualization,
   silver transport bar, and a playlist panel, with responsive desktop/mobile layout.
 - Four WebGPU visualizers that react to the audio spectrum and beat: **Mandelbulb** (raymarched
-  signed-distance-field fractal), **Bars & Waves**, **Neon Plasma**, and **Julia** (audio-reactive
+  signed-distance-field fractal), **Warp Tunnel**, **Neon Plasma**, and **Julia** (audio-reactive
   Julia set fractal transposed from the `audiovisualizer` project).
 - Playback uses a single native `HTMLAudioElement` routed through Web Audio
   (`AnalyserNode` before a `GainNode`) when available, falling back to element volume if Web Audio
@@ -32,7 +32,7 @@ wasm/                     Rust wgpu 27 crate (wasm-pack --target no-modules)
   src/lib.rs              wgpu render pipelines, 320-byte uniform packing, handle API
   src/common.wgsl         Shared uniforms, vertex shader, tonemap/backdrop/noise/palette
   src/mandelbulb.wgsl     Mandelbulb SDF raymarcher (mode 0)
-  src/spectrum.wgsl       Bars & Waves (mode 1)
+  src/tunnel.wgsl         Warp Tunnel (mode 1)
   src/plasma.wgsl         Neon Plasma (mode 2)
   src/julia.wgsl          Julia set fractal (mode 3)
 scripts/build-wasm.sh     Builds wasm/ into public/wasm/
@@ -134,7 +134,7 @@ All shader code is in `wasm/src/*.wgsl`:
 - `mandelbulb.wgsl` — SDF distance estimator/raymarcher (`MANDELBULB_POWER`, `MAX_ITERATIONS`,
   `MAX_STEPS`, camera/rotation/palette constants at the top). Audio drives rotation boost, bass
   scale pulse, beat camera push-in, rim/glow/colour shifts.
-- `spectrum.wgsl` — 64 log-spaced bars, centre ring and reflections driven by the analyser.
+- `tunnel.wgsl` — neon warp-tunnel flythrough: perspective ring gates, segmented wall struts, star streaks and a vanishing-point core glow, driven by level/bass/mid/treble/beat and the angular spectrum.
 - `plasma.wgsl` — domain-warped fbm plasma driven by bass/level/mid/beat.
 - `julia.wgsl` — escape-time Julia set fractal (mode 3, transposed from `audiovisualizer`) with
   tunables as constants at the top (max iterations, colour spread, orbit speed, bass zoom, radius

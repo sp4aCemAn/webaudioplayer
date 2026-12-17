@@ -2,7 +2,7 @@
 //
 // This file is concatenated ahead of the mode shaders in lib.rs, so every
 // mode shader sees `Uniforms`, `u`, `VsOut`, `vs_main` and the helpers below.
-// Mode-private symbols are prefixed (`bulb_`/`BULB_`, `spec_`/`SPEC_`,
+// Mode-private symbols are prefixed (`bulb_`/`BULB_`, `tunnel_`/`TUNNEL_`,
 // `plasma_`/`PLASMA_`, `julia_`/`JULIA_`) to avoid collisions in the
 // concatenated module.
 

@@ -70,7 +70,7 @@ Verified facts the plan depends on:
 | Audio | Native `HTMLAudioElement` (single element owned by a module-scoped engine singleton, never recreated) + Web Audio `MediaElementSource → AnalyserNode → GainNode → destination`. No dependencies. |
 | Loudness | GainNode (after the analyser) when Web Audio is active so visuals stay full-scale at any volume and volume works on iOS; falls back to `audio.volume/muted` if Web Audio is unavailable. |
 | Files | Object URLs from `File`; validated by MIME or extension allow-list; revoked on remove/clear. Filename → `Artist - Title` parsing; no ID3. |
-| Visualizer | One WGSL module, four pipelines (Mandelbulb, Bars & Waves, Neon Plasma, and Julia added post-plan — see §4.8), one explicit bind group layout, one 320-byte uniform buffer. `set_mode` swaps a pipeline — no restart. |
+| Visualizer | One WGSL module, four pipelines (Mandelbulb, Warp Tunnel, Neon Plasma, and Julia added post-plan — see §4.8), one explicit bind group layout, one 320-byte uniform buffer. `set_mode` swaps a pipeline — no restart. |
 | Audio → GPU | Engine emits ~60 fps `AudioAnalysisFrame`s; `WgpuCanvas` forwards them via `set_audio(...)`/`set_spectrum(...)`. React state is never updated per frame. |
 | Tests | `node --test` for the pure audio helpers only. Audio/GPU/drag-drop behaviour = coordinator browser check (explicitly no automated browser test). |
 | Split | Phase 0 contract commit by the coordinator, then 4 parallel workstreams with disjoint files: A audio engine, B chrome + transport UI, C wasm visualizer + `WgpuCanvas`, D playlist + file intake + drag/drop + toasts. |
@@ -241,7 +241,7 @@ export function usePlayer(): PlayerSnapshot {
 /** Visualizer ids must match the wasm render pipelines (set_mode). */
 export const VISUALIZER_MODES = [
   { id: 0, key: "mandelbulb", label: "Mandelbulb" },
-  { id: 1, key: "spectrum", label: "Bars & Waves" },
+  { id: 1, key: "tunnel", label: "Warp Tunnel" },
   { id: 2, key: "plasma", label: "Neon Plasma" },
 ] as const;
 
@@ -257,7 +257,7 @@ export interface WgpuHandle {
   is_stopped(): boolean;
   stop(): void;
   destroy(): void;
-  /** 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon Plasma. No-op once stopped. */
+  /** 0 = Mandelbulb, 1 = Warp Tunnel, 2 = Neon Plasma. No-op once stopped. */
   set_mode(mode: number): void;
   /** Smoothed 0..1 values. No-op once stopped. */
   set_audio(level: number, bass: number, mid: number, treble: number, beat: number): void;
@@ -374,7 +374,7 @@ Desktop (>= 880 px):
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ ▣ Media Player │ Song Title — Artist                           12 tracks     │ title 34px
 ├───────────────────────────────────────────────────────┬──────────────────────┤
-│ Visualizer  [ Mandelbulb | Bars & Waves | Neon Plasma ]│ Playlist   [+ Add]   │ toolbar 38px
+│ Visualizer  [ Mandelbulb | Warp Tunnel | Neon Plasma ]│ Playlist   [+ Add]   │ toolbar 38px
 ├───────────────────────────────────────────────────────┤                      ├
 │ ● Ready (WebGPU status pill, top-left)                 │ ▶ 1. Artist – Title  │
 │                                                       │    3:21           ✕ │
@@ -485,7 +485,7 @@ Shared utilities (Phase 0; used by B and D):
 | Volume/mute | Slider 0–100, mute button, ↑/↓ ±5; persisted in localStorage |
 | Mode switch | Segmented control / `V` key → `setMode` → canvas `set_mode`, no reload; 0.5 s fade-in on switch |
 | No WebGPU | Existing error panel with retry (restyled); audio keeps working (bridge no-ops) |
-| No tracks / paused | Visualizers keep idle animation (Mandelbulb rotates as today; bars fall to zero; ring breathes; plasma drifts) |
+| No tracks / paused | Visualizers keep idle animation (Mandelbulb rotates as today; warp tunnel drifts slowly; plasma drifts) |
 
 ### 2.6 Accessibility & keyboard
 
@@ -559,7 +559,7 @@ Rules: no React imports in `lib/`; no new dependencies; tested modules (`format/
 
 ### 4.1 Files
 
-`wasm/src/lib.rs`, `wasm/src/common.wgsl` (new), `wasm/src/mandelbulb.wgsl` (moved from `shader.wgsl`), `wasm/src/spectrum.wgsl` (new), `wasm/src/plasma.wgsl` (new), `src/components/WgpuCanvas.tsx`, `src/lib/wgpu/loader.ts` (only if needed), `wasm/Cargo.toml` (optional description). `src/lib/wgpu/types.ts` final from Phase 0 — C must make generated `public/wasm/wgpu_game.d.ts` agree.
+`wasm/src/lib.rs`, `wasm/src/common.wgsl` (new), `wasm/src/mandelbulb.wgsl` (moved from `shader.wgsl`), `wasm/src/tunnel.wgsl` (new), `wasm/src/plasma.wgsl` (new), `src/components/WgpuCanvas.tsx`, `src/lib/wgpu/loader.ts` (only if needed), `wasm/Cargo.toml` (optional description). `src/lib/wgpu/types.ts` final from Phase 0 — C must make generated `public/wasm/wgpu_game.d.ts` agree.
 
 ### 4.2 JS ↔ wasm API (final)
 
@@ -594,11 +594,11 @@ Rust packs `[u8; 320]` little-endian per frame with `put_f32(bytes, offset, v)` 
 
 ### 4.4 Pipelines & mode switching (no restart)
 
-- One shader module: `const SHADER_SRC: &str = concat!(include_str!("common.wgsl"), include_str!("mandelbulb.wgsl"), include_str!("spectrum.wgsl"), include_str!("plasma.wgsl"));` (post-plan: `julia.wgsl` appended — see §4.8).
-- Explicit BindGroupLayout (binding 0, FRAGMENT, Buffer { ty: Uniform, has_dynamic_offset: false, min_binding_size: None }) → PipelineLayoutDescriptor { label, bind_group_layouts: &[&bgl], push_constant_ranges: &[] } → four RenderPipelines (Julia added post-plan, §4.8) sharing vertex entry vs_main with fragment entry points fs_mandelbulb, fs_spectrum, fs_plasma, fs_julia.
+- One shader module: `const SHADER_SRC: &str = concat!(include_str!("common.wgsl"), include_str!("mandelbulb.wgsl"), include_str!("tunnel.wgsl"), include_str!("plasma.wgsl"));` (post-plan: `julia.wgsl` appended — see §4.8).
+- Explicit BindGroupLayout (binding 0, FRAGMENT, Buffer { ty: Uniform, has_dynamic_offset: false, min_binding_size: None }) → PipelineLayoutDescriptor { label, bind_group_layouts: &[&bgl], push_constant_ranges: &[] } → four RenderPipelines (Julia added post-plan, §4.8) sharing vertex entry vs_main with fragment entry points fs_mandelbulb, fs_tunnel, fs_plasma, fs_julia.
 - App gains pipelines: Vec<RenderPipeline>, mode: usize, mode_time: f32, audio: [f32; 4], beat: f32, playing: bool, spectrum: [f32; 64], beat_energy: f32, last_ts_ms: Option<f64>; render() uses &self.pipelines[self.mode]. set_mode sets mode and mode_time = 0 (→ params.w fade-in).
 - Keep everything else: sync_size DPR/resize (clamp DPR <= 2 perf guard), surface error handling, device-loss callback, RAF closure via Weak, stop_app.
-- Naming rule for concatenated module: common.wgsl owns Uniforms, u, VsOut, vs_main, tonemap, backdrop(uv, aspect, glow), hash21, value_noise, fbm, palette. Mode files prefix private helpers/constants: bulb_*/BULB_, spec_*/SPEC_, plasma_*/PLASMA_. Remove Mandelbulb's own tonemap/background (use common's, rename background → bulb_background if kept).
+- Naming rule for concatenated module: common.wgsl owns Uniforms, u, VsOut, vs_main, tonemap, backdrop(uv, aspect, glow), hash21, value_noise, fbm, palette. Mode files prefix private helpers/constants: bulb_*/BULB_, tunnel_*/TUNNEL_, plasma_*/PLASMA_, julia_*/JULIA_. Remove Mandelbulb's own tonemap/background (use common's, rename background → bulb_background if kept).
 
 ### 4.5 Modes
 
@@ -608,10 +608,10 @@ Rust packs `[u8; 320]` little-endian per frame with `put_f32(bytes, offset, v)` 
 - Camera push-in on beat: fit_distance * (1.0 - 0.03 * u.params.y).
 - Rim intensity × (1 + 1.5 * u.audio.w), background glow × (1 + 2.0 * beat), body colour shifted toward vec3(0.3, 0.6, 1.0) by 0.35 * u.audio.z.
 
-1 · Bars & Waves (fs_spectrum):
-- Backdrop glow × (1 + 1.5 * beat).
-- 64 bars along bottom (i = floor(uv.x * 64), width mask abs(fract(uv.x*64) - 0.5) < 0.36), height 0.5 * spectrum[i], colour mix(accent_lo, accent_hi, h) + white tip, soft glow above tip, mirrored reflection below baseline at 25%.
-- Centre ring: r = length(p), radius 0.30 + 0.035 * level, displaced by spectrum along angle, glow line exp(-abs(d) * 80); when playing == 0 ring breathes (0.30 + 0.012 * sin(time * 1.2)) and dims.
+1 · Warp Tunnel (fs_tunnel):
+- Polar tunnel flow: depth z = depth_scale / r + advance, where advance = time * idle_speed + misc.x * level_speed + misc.y * mid_speed (∫level / ∫mid), and depth_scale grows with bass + beat (zoom rush). Idle drifts slowly.
+- Perspective ring gates (primary + dimmer mid-cell rings) and 24 radial wall struts, anti-aliased with analytic pixel footprints and faded before the vanishing point to avoid moiré. Beat/bass pulse ring & wall brightness; the 32-sample smooth angular spectrum lights wall panels and tints ring colours (cyan/blue/magenta/gold).
+- Star streaks (two polar layers) twinkle and stretch with treble/level; glowing vanishing-point core (white centre + tinted halo + horizontal flare) flashes on beat/bass; camera sways and banks slightly.
 
 2 · Neon Plasma (fs_plasma):
 - Domain-warped fbm: q = fbm(p + t), r = fbm(p + 2q …), f = fbm(p + 1.6r); warp strength × (1 + 1.2 * bass), time offset + 0.25 * level, hue offset + 0.3 * mid, brightness × (1 + 0.8 * beat). Cosine palette palette(f). Idle → slow drift.
@@ -629,7 +629,7 @@ All modes: vignette → tonemap → multiply by smoothstep(0, 1, u.params.w) →
 
 ### 4.7 Performance notes
 
-Mandelbulb cost unchanged (96 steps, AO, shadows); bars/plasma cheap. DPR clamp <= 2; rAF pauses in hidden tabs automatically; one 320-byte write per frame; two JS→wasm calls per audio frame. Julia (post-plan) adds a per-pixel escape-time loop capped at 96 iterations; see §4.8.
+Mandelbulb cost unchanged (96 steps, AO, shadows); warp tunnel/plasma cheap. DPR clamp <= 2; rAF pauses in hidden tabs automatically; one 320-byte write per frame; two JS→wasm calls per audio frame. Julia (post-plan) adds a per-pixel escape-time loop capped at 96 iterations; see §4.8.
 
 ### 4.8 Post-plan update: Julia (mode 3)
 
@@ -676,14 +676,14 @@ Merge order: A → C → B → D (file lists disjoint, any order works; A first 
 Commit breakdown:
 - A: `feat(audio): add pure helpers for file intake, formatting, sequencing and analysis` (with tests) → `feat(audio): implement AudioEngine playback, object-URL lifecycle and sequencing` → `feat(audio): add Web Audio analyser graph and audio-reactive frames`
 - B: `feat(ui): add WMP design tokens, layout grid and chrome utilities` (if Phase 0 left anything) → `feat(ui): add title bar, visualizer toolbar and panel` → `feat(ui): add transport bar with seek and volume` → `feat(ui): add player keyboard shortcuts` → `chore(ui): update page metadata`
-- C: `feat(wasm): extend uniforms with time/dt/audio/params/spectrum and explicit bind group layout` → `feat(wasm): add Bars & Waves and Neon Plasma modes with set_mode/set_audio/set_spectrum` → `feat(ui): wire mode switching and audio frames into WgpuCanvas`
+- C: `feat(wasm): extend uniforms with time/dt/audio/params/spectrum and explicit bind group layout` → `feat(wasm): add Warp Tunnel and Neon Plasma modes with set_mode/set_audio/set_spectrum` → `feat(ui): wire mode switching and audio frames into WgpuCanvas`
 - D: `feat(ui): add toast store and Toasts component` → `feat(ui): add playlist panel with add, clear and remove` → `feat(ui): add window drag-and-drop with drop overlay`
 - Coordinator final: `docs: document the audio player and visualizers` (README: usage, formats, shortcuts, npm test).
 
 Acceptance criteria:
 - A: npm test green; typecheck/lint/build green; adding files creates tracks, first selected; play/pause/stop/next/prev/seek/volume/mute/shuffle/repeat per §2.5; unplayable file → error + auto-skip; remove/clear revokes URLs (no blob leaks); no double audio (one MediaElementSource); works when Web Audio unavailable.
 - B: layout matches §2.1 at 1280 px and 390 px; all controls keyboard-operable with ARIA; seek bar smooth (60 fps) without re-rendering whole tree; shortcuts per table ignored while typing/focused on controls; metadata updated; .hud/.error-panel restyled and functional.
-- C: build-wasm + next build green; all four modes (including post-plan Julia, §4.8) switch instantly without reload/restart; Mandelbulb looks unchanged when idle and reacts when playing; Bars & Waves and Neon Plasma render at 60 fps on laptop GPU; device-loss/resize/basePath preserved; generated d.ts matches types.ts.
+- C: build-wasm + next build green; all four modes (including post-plan Julia, §4.8) switch instantly without reload/restart; Mandelbulb looks unchanged when idle and reacts when playing; Warp Tunnel and Neon Plasma render at 60 fps on laptop GPU; device-loss/resize/basePath preserved; generated d.ts matches types.ts.
 - D: drag over any part of window shows overlay; drop adds tracks and hides it; dropping non-audio only shows toast (never navigates away); Add files opens picker multi-select; playlist click plays; remove/clear work; toasts auto-dismiss and announce errors.
 
 Gates: `npm run lint`, `npm run typecheck`, `npm run build`, `bash scripts/build-wasm.sh` (C), `npm test` (A). No automated browser test: real audio, WebGPU, drag-and-drop and layout verified by coordinator/user in a WebGPU browser against checklist (Docker dev stack on port 3001 or `npm run dev`): page shows Ready; add 2 MP3s + 1 TXT (toast); click row → plays, visuals react; Space/←/→/↑/↓/M/N/P/S/R/V/L; seek/volume/mute; all four modes (including Julia, §4.8); shuffle/repeat; remove/clear; resize to 390 px; WebGPU-disabled run still plays audio; console clean.

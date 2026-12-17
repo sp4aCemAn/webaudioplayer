@@ -58,7 +58,7 @@ pressing `Ctrl+D` toggles a small sharp-edged developer settings popover anchore
 
 ### Panel contents
 
-- Current visualizer mode (from `VISUALIZER_MODES`: Mandelbulb, Bars & Waves, Neon Plasma, Julia).
+- Current visualizer mode (from `VISUALIZER_MODES`: Mandelbulb, Warp Tunnel, Neon Plasma, Julia).
 - Canvas size / drawing-buffer pixels / DPR.
 - WebGPU status (`loading` / `ready` / `error`).
 - FPS estimate.
