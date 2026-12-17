@@ -1,7 +1,5 @@
-# Sample workflow for building and deploying a Next.js site to GitHub Pages
-#
-# To get started with Next.js see: https://nextjs.org/docs/getting-started
-#
+# Builds the static Next.js export (plus the Rust/wasm crate) and deploys it
+# to GitHub Pages on pushes to `main` and on manual runs.
 name: Deploy Next.js site to Pages
 
 on:
@@ -30,15 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # Next.js 16 requires Node >= 20.9; Node 22 is a safe LTS choice.
           node-version: "22"
           cache: npm
       - name: Setup Rust
-        # Toolchain version comes from the action rev; wgpu 27 has MSRV 1.88.
+        # Toolchain version comes from the action ref; wgpu 27 has MSRV 1.88.
         uses: dtolnay/rust-toolchain@1.90.0
         with:
           targets: wasm32-unknown-unknown
@@ -55,20 +53,29 @@ jobs:
           wasm-pack --version
       - name: Setup Pages
         id: pages
-        uses: actions/configure-pages@v5
-        # Leave the base path to configure-pages: it derives `base_path` from
-        # the repository's Pages site URL — `/<repo>` for a project site
-        # (https://<owner>.github.io/<repo>/) and `""` when a custom domain is
-        # configured in Settings -> Pages (https://example.com/). The build
-        # step feeds that output to NEXT_PUBLIC_BASE_PATH, which both
-        # next.config.ts (Next `basePath`) and the client wasm loader read.
-        #
-        # Do NOT pass `static_site_generator: next` or `base_path`: the v5
-        # action has no `base_path` input (it is an output), and its `next`
-        # generator only understands next.config.js/.mjs, so it would create a
-        # conflicting next.config.js next to this repo's next.config.ts.
+        uses: actions/configure-pages@v6
+        with:
+          # Enabling Pages requires a token other than GITHUB_TOKEN (a PAT with
+          # `repo` or `pages: write`, or a GitHub App with
+          # `administration: write` + `pages: write`). If a repository secret
+          # named PAGES_TOKEN is configured, configure-pages can create the
+          # Pages site with build_type=workflow on the first run. Without it,
+          # enable Settings -> Pages -> Build and deployment -> Source:
+          # GitHub Actions once in the repository; later runs reuse the site.
+          enablement: true
+          token: ${{ secrets.PAGES_TOKEN || github.token }}
+        # Do NOT pass `base_path` or `static_site_generator: next`:
+        # - `base_path` is an output of configure-pages, not an input. It is
+        #   derived from the repository's Pages site URL — `/<repo>` for a
+        #   project site (https://<owner>.github.io/<repo>/) and `""` when a
+        #   custom domain is configured (https://example.com/). The build step
+        #   feeds it to NEXT_PUBLIC_BASE_PATH, which both next.config.ts
+        #   (Next `basePath`) and the client wasm loader read.
+        # - The `next` generator only understands next.config.js/.mjs and
+        #   would create a conflicting next.config.js beside this repo's
+        #   next.config.ts.
       - name: Restore cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .next/cache
@@ -86,7 +93,9 @@ jobs:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: npm run build
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        # Artifact deployments are served as-is (no Jekyll processing), so
+        # `_next/` needs no `.nojekyll` bypass and out/ has no hidden files.
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ./out
 

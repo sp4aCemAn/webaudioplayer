@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Living spec — branch `feat/embed-gh-pages` (based on `main` @ `413dd63`) |
+| Status | Living spec — branch `feat/embed-gh-pages` (based on `main` @ `413dd63`); Pages workflow fixed on `feat/pages-fix` (based on `main` @ `a90fdff`) |
 | Scope | Static-export hosting on GitHub Pages (project site / custom domain), cross-origin iframe embedding under the personal site's opaque-origin sandbox, `.github/workflows/nextjs.yml`, `README.md` |
 | Related docs | [`audio-player.md`](audio-player.md), [`julia-visualizer.md`](julia-visualizer.md), [`visualizer-overlay-dev.md`](visualizer-overlay-dev.md) |
 
@@ -12,19 +12,30 @@ This page records the hosting decision, the required iframe contract, browser-ve
 
 ## 1. Decision: stay in this repo, host on GitHub Pages as its own origin
 
-The app stays in the `wgpu-game` repository and is deployed as a **static export** to GitHub
-Pages, separate from the personal site (`sp4aceman.com`). The personal site embeds the Pages URL
+The app is deployed as a **static export** from `sp4aCemAn/webaudioplayer` to GitHub Pages,
+separate from the personal site (`sp4aceman.com`). The personal site embeds the Pages URL
 in a cross-origin iframe on `/coolstuff` (Option B: separate origin). No server runtime is
 required: `next.config.ts` uses `output: "export"`, `trailingSlash: true`, and optional `basePath`
 from `NEXT_PUBLIC_BASE_PATH`.
 
-### Remote warning (blocking for a real deploy)
+Pages target (project site, no custom domain):
 
-This repository's `origin` currently points to `git@github:sp4aCemAn/site.git` — the **personal
-site repository** (and its custom domain `sp4aceman.com`). Do **not** push this branch/`main`
-there; it would target the personal site's repo rather than the app. Before deploying, a dedicated
-GitHub repository (for example `wgpu-game`) must be created/configured and `origin` updated. This
-workstream performs no pushes.
+- Public URL: `https://sp4aCemAn.github.io/webaudioplayer/`
+- `base_path` output / built asset prefix: `/webaudioplayer`
+- Remote: `git@github:sp4aCemAn/webaudioplayer.git` (app repo; the personal site repo
+  `git@github:sp4aCemAn/site.git` is separate and must not receive this workflow).
+
+### Root cause of the first failed deploy (run #1 on `main` @ `a90fdff`)
+
+The run failed at **Setup Pages** (`actions/configure-pages@v5`) with:
+`Get Pages site failed. Please verify that the repository has Pages enabled and configured to
+build using GitHub Actions, or consider exploring the enablement parameter for this action.
+Error: Not Found`. The repo had no Pages site (`GET /repos/sp4aCemAn/webaudioplayer/pages` →
+404; `https://sp4aCemAn.github.io/webaudioplayer/` → 404), and the workflow did not pass
+`enablement: true`. Even with `enablement: true`, `GITHUB_TOKEN` cannot create a Pages site;
+`configure-pages` requires a non-`GITHUB_TOKEN` token (PAT with `repo` or `pages: write`, or a
+GitHub App with `administration: write` + `pages: write`). This was a repository-setting/token
+gap, not a YAML syntax or Next build problem. Deploy step was skipped.
 
 ## 2. GitHub Pages base path and workflow
 
@@ -35,33 +46,37 @@ at build time and loads:
 - `<basePath>/wasm/wgpu_game.js` (classic script)
 - `<basePath>/wasm/wgpu_game_bg.wasm` (fetched by wasm-bindgen)
 
-`.github/workflows/nextjs.yml` uses `actions/configure-pages@v5` and feeds its **`base_path`
+`.github/workflows/nextjs.yml` uses `actions/configure-pages@v6` and feeds its **`base_path`
 output** into `NEXT_PUBLIC_BASE_PATH` for `npm run build`. `configure-pages` derives that output
 from the repository's actual Pages site URL (`siteUrl.pathname`, trailing slash removed):
 
 | Pages setup | `base_path` output | Built asset URLs | Public URL |
 | --- | --- | --- | --- |
-| Project site (no custom domain) | `/<repo>` | `/<repo>/_next/...`, `/<repo>/wasm/...` | `https://<owner>.github.io/<repo>/` |
+| Project site (no custom domain) | `/<repo>` (`/webaudioplayer`) | `/<repo>/_next/...`, `/<repo>/wasm/...` | `https://<owner>.github.io/<repo>/` |
 | Custom domain configured in **Settings → Pages** | `""` | `/_next/...`, `/wasm/...` | `https://<custom-domain>/` |
 
-Workflow changes made in this workstream:
+Workflow state on `feat/pages-fix`:
 
-- Removed `with: base_path: ""`. In `configure-pages@v5`, `base_path` is an **output**, not an
-  input; the hardcoded value did not override anything (GitHub Actions treats it as an unexpected
-  input). Letting `configure-pages` supply the output makes the same workflow correct for both a
-  project site and a custom-domain root.
-- Removed `with: static_site_generator: next`. This repo's `next.config.ts` already implements the
-  base path from `NEXT_PUBLIC_BASE_PATH`. The action's `next` generator only detects
-  `next.config.js`/`.cjs`/`.mjs`; with `next.config.ts` it would fall back to writing a blank
-  `next.config.js` with `basePath` injected, creating a conflicting config file beside
-  `next.config.ts`.
-- Kept `npm run build:wasm` before `npm run build` and `actions/upload-pages-artifact@v3`
-  uploading `./out` (static export root: `index.html`, `404.html`, `_next/static/...`, `wasm/...`).
+- Node-24 action majors: `actions/checkout@v7`, `actions/setup-node@v7`,
+  `actions/cache@v6`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5`,
+  `actions/deploy-pages@v5` (the earlier `configure-pages@v5` / `checkout@v4` /
+  `setup-node@v4` were forced onto Node 24 with a deprecation warning). `upload-pages-artifact@v5`
+  excludes hidden files by default; the export has none that matter (Actions artifact deployments
+  are not Jekyll-processed, so no `.nojekyll` is required).
+- `configure-pages` now passes `enablement: true` and
+  `token: ${{ secrets.PAGES_TOKEN || github.token }}`. Without a `PAGES_TOKEN` secret, enable
+  **Settings → Pages → Build and deployment → Source: GitHub Actions** manually once; with the
+  secret, the workflow creates the Pages site (`build_type: workflow`) on its first run.
+- Did not pass `with: base_path: ""` or `static_site_generator: next`: `base_path` is an output,
+  and the `next` generator only understands `next.config.js`/`.cjs`/`.mjs`, so it would create a
+  conflicting `next.config.js` beside `next.config.ts`.
+- Kept `npm run build:wasm` before `npm run build` and `upload-pages-artifact@v5` uploading `./out`
+  (static export root: `index.html`, `404.html`, `_next/static/...`, `wasm/...`).
 
 Deployment prerequisites: enable **Settings → Pages → Build and deployment → Source: GitHub
-Actions** in the target repository before the workflow runs `configure-pages`. For a custom domain
-later, configure it in **Settings → Pages** (and DNS); no workflow edit is needed because the
-`base_path` output becomes `""`.
+Actions** in the repository (or provide a `PAGES_TOKEN` repository secret as above). For a custom
+domain later, configure it in **Settings → Pages** (and DNS); no workflow edit is needed because
+the `base_path` output becomes `""`.
 
 ## 3. Embed contract for the personal site
 
@@ -193,11 +208,18 @@ With the same site sandbox (`sandbox="allow-scripts allow-popups"`, no `allow`) 
 - `allow-same-origin` or no sandbox fixed it because the wasm fetch became same-origin (available
   in our server harness), but that is not needed on GitHub Pages because of ACAO `*`.
 
-### Subpath build (`NEXT_PUBLIC_BASE_PATH=/wgpu-game`)
+### Subpath build (`NEXT_PUBLIC_BASE_PATH=/webaudioplayer`; earlier browser matrix used `/wgpu-game`)
 
-Built with `npm run build:wasm` then `NEXT_PUBLIC_BASE_PATH=/wgpu-game npm run build`, served from
-`out/` only under `/wgpu-game/` (any request outside `/wgpu-game/` returned 404). Exact same
-cross-origin sandbox harness with ACAO `*` and minimal GPU flags:
+Built with `npm run build:wasm` then `NEXT_PUBLIC_BASE_PATH=/webaudioplayer npm run build`, served
+from `out/` only under `/webaudioplayer/` (any request outside `/webaudioplayer/` returned 404).
+Verified on `feat/pages-fix`: `out/index.html` asset `href`/`src` are prefixed
+`/webaudioplayer/_next/...`, every referenced chunk resolves under `/webaudioplayer/`, wasm loader
+chunk contains the inlined `"/webaudioplayer"` prefix and `/wasm/wgpu_game.js` +
+`/wasm/wgpu_game_bg.wasm` resolve (200, `application/wasm`), and `out/404.html` resolves. (The
+same export layout and relative paths were used in the browser matrix below, which was run with
+`/wgpu-game` before the repo was named `webaudioplayer`.)
+
+Exact same cross-origin sandbox harness with ACAO `*` and minimal GPU flags:
 
 | Case at `/wgpu-game/` | Result |
 | --- | --- |
@@ -207,9 +229,7 @@ cross-origin sandbox harness with ACAO `*` and minimal GPU flags:
 | Site current opaque sandbox, compact 480×270 | ✅ same; canvas 480×182, compact drawer/row click playback works, no errors |
 | No sandbox compact 480×270 | ✅ same |
 
-No resource request escaped `/wgpu-game/`; no 404s or failed requests. `out/index.html` asset
-`href`/`src` attributes are prefixed `/wgpu-game/_next/...`; the built client chunk contains the
-inlined `"/wgpu-game"` prefix used by the wasm loader.
+No resource request escaped the subpath; no 404s or failed requests.
 
 Inspection of `out/` contents (both builds): `index.html`, `404.html`, `_next/static/chunks/*`
 (JS + CSS), `wasm/wgpu_game.js`, `wasm/wgpu_game_bg.wasm` (plus `.d.ts` files). Generated
@@ -233,7 +253,7 @@ Inspection of `out/` contents (both builds): `index.html`, `404.html`, `_next/st
 1. **Update the `coolProjects` entry** in `~/vsc/site/src/data/siteConfig.ts` (currently a
    placeholder with `url: "https://example.com/"`) to the real GitHub Pages project-site URL once
    the app repo/Pages site exists, e.g. `https://<owner>.github.io/<repo>/` (for example
-   `https://sp4aceman.github.io/wgpu-game/`). Requirements: `https://`, no explicit port, and the
+   `https://sp4aCemAn.github.io/webaudioplayer/`). Requirements: `https://`, no explicit port, and the
    trailing slash is fine — `resolveEmbed(..., 'frame')` accepts this URL as-is.
 2. **No iframe attribute change is required** for GitHub Pages: the current `GridEmbed` frame
    (`sandbox="allow-scripts allow-popups"`, `loading="lazy"`,
@@ -247,10 +267,12 @@ Inspection of `out/` contents (both builds): `index.html`, `404.html`, `_next/st
 
 ## 7. Verification checklist
 
-- [ ] App repository has its own remote (not `git@github:sp4aCemAn/site.git`) and Pages Source is
-      set to **GitHub Actions**.
+- [ ] App repository has its own remote (`git@github:sp4aCemAn/webaudioplayer.git`, not
+      `git@github:sp4aCemAn/site.git`) and Pages Source is set to **GitHub Actions** in
+      **Settings → Pages** (or repository secret `PAGES_TOKEN` with `repo`/`pages: write` is set
+      so `configure-pages` `enablement: true` can create the site).
 - [ ] Push to `main` deploys; Actions logs show `configure-pages` `base_path` output matching the
-      Pages URL (`/<repo>` for project site, `""` for custom domain root).
+      Pages URL (`/webaudioplayer` for the project site, `""` for custom domain root).
 - [ ] `https://<owner>.github.io/<repo>/` loads directly with no 404s; DevTools Network shows
       `/<repo>/_next/...` and `/<repo>/wasm/wgpu_game_bg.wasm` (content-type `application/wasm`).
 - [ ] `curl -I -H 'Origin: null' https://<owner>.github.io/<repo>/wasm/wgpu_game_bg.wasm` shows
@@ -261,7 +283,7 @@ Inspection of `out/` contents (both builds): `index.html`, `404.html`, `_next/st
       advancing, compact layout fits the grid frame, no console errors.
 - [ ] Personal site placeholder `coolProjects` entry replaced with the real URL.
 - [ ] Local gates: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` pass; subpath
-      smoke build `npm run build:wasm && NEXT_PUBLIC_BASE_PATH=/wgpu-game npm run build` passes and
-      serves under `/wgpu-game/`; workflow YAML parses.
+      smoke build `npm run build:wasm && NEXT_PUBLIC_BASE_PATH=/webaudioplayer npm run build`
+      passes and serves under `/webaudioplayer/`; workflow YAML parses.
 - [ ] No `out/`, `.next/`, `public/wasm/`, `wasm/target/` staged; no site repo edits; no pushes by
       the workstream.

@@ -215,46 +215,57 @@ in headless Chrome with WebGPU and generated WAV files.
 
 ## CI / GitHub Pages
 
-`.github/workflows/nextjs.yml` builds the static export on pushes to `main` and deploys it to
-GitHub Pages. It sets up Node 22, Rust 1.90 with the `wasm32-unknown-unknown` target, and
-wasm-pack 0.15.2, runs `npm run build:wasm` before `npm run build`, and uploads `./out` with
-`actions/upload-pages-artifact@v3` / `actions/deploy-pages@v5`.
+`.github/workflows/nextjs.yml` builds the static export on pushes to `main` (and manual
+`workflow_dispatch`) and deploys it to GitHub Pages. It sets up Node 22, Rust 1.90 with the
+`wasm32-unknown-unknown` target, and wasm-pack 0.15.2, runs `npm run build:wasm` before
+`npm run build`, and uploads `./out` with `actions/upload-pages-artifact@v5` /
+`actions/deploy-pages@v5`.
+
+Current deployment target (project-site repo `sp4aCemAn/webaudioplayer`):
+
+- **URL:** `https://sp4aCemAn.github.io/webaudioplayer/` (no custom domain)
+- **Base path:** `/webaudioplayer` (from `configure-pages`' `base_path` output)
+- **Required repo setting:** **Settings → Pages → Build and deployment → Source: GitHub
+  Actions**. The first workflow run failed at `Setup Pages` (`Get Pages site failed ... Not
+  Found`) because no Pages site existed for the repository. `GITHUB_TOKEN` cannot create a Pages
+  site, so either enable the source manually once in Settings, or add a repository secret
+  `PAGES_TOKEN` (PAT with `repo` or `pages: write`; GitHub App with `administration: write` +
+  `pages: write`) so `configure-pages` (`enablement: true`) can enable it automatically.
+- **Actions runtime:** all actions are current Node 24 majors (`checkout@v7`,
+  `setup-node@v7`, `configure-pages@v6`, `cache@v6`, `upload-pages-artifact@v5`,
+  `deploy-pages@v5`), avoiding the Node 20 deprecation warnings. `out/` is uploaded as-is;
+  Actions artifact deployments are not Jekyll-processed, so no `.nojekyll` is needed.
 
 ### Base path (project site vs custom domain)
 
-`actions/configure-pages@v5` derives its `base_path` **output** from the repository's Pages site
+`actions/configure-pages@v6` derives its `base_path` **output** from the repository's Pages site
 URL, and the workflow passes that to `NEXT_PUBLIC_BASE_PATH`. Both `next.config.ts` (Next
 `basePath`) and `src/lib/wgpu/loader.ts` (client wasm loader) read that env var, so every asset URL
 is prefixed consistently:
 
 | Pages setup | `configure-pages` `base_path` | Public URL |
 | --- | --- | --- |
-| Project site (default, no custom domain) | `/<repo>` | `https://<owner>.github.io/<repo>/` |
+| Project site (default, no custom domain) | `/<repo>` (`/webaudioplayer` here) | `https://<owner>.github.io/<repo>/` |
 | Custom domain configured in **Settings → Pages** | `""` | `https://<your-domain>/` |
 
 Notes:
 
 - The workflow intentionally does not pass `with: base_path: ...` (not an input of
-  `configure-pages@v5`; `base_path` is an output) or `static_site_generator: next` (that generator
+  `configure-pages`; `base_path` is an output) or `static_site_generator: next` (that generator
   only understands `next.config.js`/`.mjs` and would create a conflicting `next.config.js` beside
   this repo's `next.config.ts`).
-- To host as a project site, enable **Settings → Pages → Build and deployment → Source: GitHub
-  Actions** in the repository you deploy from. No custom-domain setup is needed; the Pages URL
-  automatically carries the `/<repo>` prefix.
 - To move to a custom-domain root later, configure the custom domain in **Settings → Pages** (and
   DNS); `configure-pages` will then report an empty `base_path` and the same workflow builds a
   root-path site. No workflow edit is required.
-- **Wrong `origin` remote — do not push:** this repository's `origin` currently points to
-  `git@github:sp4aCemAn/site.git`, the personal site repository (and its custom domain
-  `sp4aceman.com`). Create/point a dedicated repository for this app (for example `wgpu-game`)
-  before pushing; pushing `main` here would target the personal site's repo.
+- `origin` is `git@github:sp4aCemAn/webaudioplayer.git` (the app repo, separate from the personal
+  site repo `site.git` at `sp4aceman.com`). Do not push this app's workflow to the site repo.
 
-Local project-site smoke test (serve `out/` so `/wgpu-game/...` maps to `out/`):
+Local project-site smoke test (serve `out/` so `/webaudioplayer/...` maps to `out/`):
 
 ```bash
 npm run build:wasm
-NEXT_PUBLIC_BASE_PATH=/wgpu-game npm run build
-# serve ./out under the /wgpu-game/ subpath and open http://127.0.0.1:<port>/wgpu-game/
+NEXT_PUBLIC_BASE_PATH=/webaudioplayer npm run build
+# serve ./out under the /webaudioplayer/ subpath and open http://127.0.0.1:<port>/webaudioplayer/
 ```
 
 `next-env.d.ts` is generated/tracked as usual; do not commit `out/`, `.next/`, `public/wasm/`, or
