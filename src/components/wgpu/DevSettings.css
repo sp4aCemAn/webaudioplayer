@@ -1,0 +1,193 @@
+/* Camera-controller style dev settings button + sharp translucent popover. */
+.dev-toggle {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(160, 190, 230, 0.32);
+  border-radius: 0;
+  background: rgba(5, 10, 20, 0.55);
+  box-shadow: none;
+  color: #c7d3e4;
+  line-height: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dev-toggle:hover {
+  background: rgba(20, 36, 62, 0.72);
+  color: #f2f7ff;
+}
+
+.dev-toggle[aria-expanded="true"] {
+  border-color: rgba(111, 182, 255, 0.65);
+  background: rgba(27, 79, 143, 0.72);
+  color: #ffffff;
+}
+
+.dev-toggle:focus-visible {
+  outline: 2px solid var(--c-accent-hi);
+  outline-offset: 2px;
+}
+
+.dev-panel {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(44px, calc(env(safe-area-inset-bottom) + 44px));
+  z-index: 4;
+  width: min(216px, calc(100% - 20px));
+  max-height: calc(100% - 56px);
+  overflow: auto;
+  padding: 8px 9px;
+  border: 1px solid rgba(160, 190, 230, 0.34);
+  border-radius: 0;
+  background: rgba(5, 10, 20, 0.82);
+  box-shadow: none;
+  color: #dbe5f3;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  pointer-events: auto;
+  user-select: text;
+}
+
+.dev-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(160, 190, 230, 0.22);
+}
+
+.dev-panel__title {
+  margin: 0;
+  color: #f2f7ff;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.dev-panel__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(160, 190, 230, 0.28);
+  border-radius: 0;
+  background: rgba(10, 18, 32, 0.6);
+  color: #c7d3e4;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dev-panel__close:hover {
+  background: rgba(27, 79, 143, 0.72);
+  color: #ffffff;
+}
+
+.dev-panel__readouts {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 7px;
+}
+
+.dev-panel__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dev-panel__row dt {
+  color: #8fa1ba;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dev-panel__row dd {
+  margin: 0;
+  color: #e8eef7;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.dev-panel__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(160, 190, 230, 0.22);
+  color: #dbe5f3;
+  cursor: pointer;
+}
+
+.dev-panel__toggle input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+
+.dev-panel__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(160, 190, 230, 0.22);
+}
+
+.dev-panel__hint {
+  color: #8fa1ba;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
+.dev-panel__disable {
+  padding: 2px 6px;
+  border: 1px solid rgba(160, 190, 230, 0.28);
+  border-radius: 0;
+  background: rgba(10, 18, 32, 0.6);
+  color: #c7d3e4;
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.dev-panel__disable:hover {
+  border-color: rgba(255, 123, 114, 0.55);
+  color: var(--c-danger);
+}
+
+.dev-toggle:focus-visible,
+.dev-panel__close:focus-visible,
+.dev-panel__disable:focus-visible,
+.dev-panel__toggle input:focus-visible {
+  outline: 2px solid var(--c-accent-hi);
+  outline-offset: 1px;
+}
+
+/* Compact/embed layouts: keep the visualizer clean, hide dev controls. */
+@media (max-width: 520px), (max-height: 520px) {
+  .dev-toggle,
+  .dev-panel {
+    display: none;
+  }
+}

@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { DevSettings } from "@/components/wgpu/DevSettings";
+import { StatusBox } from "@/components/wgpu/StatusBox";
+import { useDevSettings } from "@/components/wgpu/useDevSettings";
 import { getAudioEngine } from "@/lib/audio/engine";
 import {
   formatWgpuError,
@@ -21,13 +24,6 @@ interface WgpuCanvasProps {
   className?: string;
 }
 
-const HUD_TITLES: Record<VisualizerModeId, string> = {
-  0: "wgpu mandelbulb",
-  1: "wgpu bars & waves",
-  2: "wgpu neon plasma",
-  3: "wgpu julia",
-};
-
 const ARIA_LABELS: Record<VisualizerModeId, string> = {
   0: "Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions",
   1: "Audio-reactive WebGPU render of frequency bars, waves and a glowing centre ring",
@@ -45,6 +41,7 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const devSettings = useDevSettings();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -164,20 +161,20 @@ export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
         aria-label={ARIA_LABELS[mode]}
       />
 
-      <header className="hud">
-        <h1 className="hud__title">{HUD_TITLES[mode]}</h1>
-        <span
-          className={`hud__status hud__status--${status.kind}`}
-          role="status"
-          aria-live="polite"
-        >
-          {status.kind === "loading"
-            ? "Loading…"
-            : status.kind === "ready"
-              ? "Ready"
-              : "Unavailable"}
-        </span>
-      </header>
+      {devSettings.showStatusBox ? <StatusBox kind={status.kind} /> : null}
+
+      <DevSettings
+        enabled={devSettings.enabled}
+        open={devSettings.open}
+        mode={mode}
+        statusKind={status.kind}
+        canvasRef={canvasRef}
+        showStatusBox={devSettings.showStatusBox}
+        onToggleOpen={devSettings.toggleOpen}
+        onClose={devSettings.close}
+        onDisable={devSettings.disable}
+        onShowStatusBoxChange={devSettings.setShowStatusBox}
+      />
 
       {status.kind === "error" ? (
         <section className="error-panel" role="alert">

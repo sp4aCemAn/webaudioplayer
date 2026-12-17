@@ -250,64 +250,48 @@ body {
   background: var(--c-bg);
 }
 
+/* Sharp, flat, translucent status box over the visualizer (no blur/glow). */
 .hud {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
   z-index: 1;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--c-border);
-  border-radius: 999px;
-  background: rgba(11, 20, 36, 0.72);
-  box-shadow: inset 0 1px 0 var(--c-border-hi), 0 2px 8px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: var(--c-text);
-  font-size: 11px;
+  justify-content: center;
+  padding: 4px 6px;
+  border: 1px solid rgba(160, 190, 230, 0.32);
+  border-radius: 0;
+  background: rgba(5, 10, 20, 0.55);
+  box-shadow: none;
+  color: #c7d3e4;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   pointer-events: none;
   user-select: none;
 }
 
-.hud__title {
-  margin: 0;
-  color: var(--c-text-dim);
-  font-size: inherit;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.hud--ready {
+  padding: 5px;
 }
 
-.hud__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--c-text-dim);
-  font-weight: 600;
-}
-
-.hud__status::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 6px currentColor;
-}
-
-.hud__status--loading {
+.hud--loading {
   color: var(--c-warning);
 }
 
-.hud__status--ready {
-  color: var(--c-ok);
+.hud--ready .hud__dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
+  background: var(--c-ok);
 }
 
-.hud__status--error {
+.hud--error {
   color: var(--c-danger);
 }
 
@@ -384,9 +368,17 @@ body {
   .hud {
     top: max(6px, env(safe-area-inset-top));
     left: max(6px, env(safe-area-inset-left));
-    gap: 5px;
-    padding: 3px 8px;
-    font-size: 10px;
+    padding: 3px 5px;
+    font-size: 8.5px;
+  }
+
+  .hud--ready {
+    padding: 4px;
+  }
+
+  .hud--ready .hud__dot {
+    width: 5px;
+    height: 5px;
   }
 
   .error-panel {
