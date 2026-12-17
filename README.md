@@ -1,10 +1,12 @@
 # wgpu-game
 
 A minimal browser game scaffold: a Next.js 16 App Router shell (static export) hosting a canvas
-that renders a Rust **wgpu** hello-world compiled to WebAssembly and drawn with WebGPU.
+that renders a rotating **Mandelbulb** fractal, raymarched with signed distance functions (SDFs), in
+a Rust **wgpu** crate compiled to WebAssembly and drawn with WebGPU.
 
 - `src/` — Next.js shell and canvas host UI
-- `wasm/` — Rust crate using `wgpu` 27, built with `wasm-pack --target no-modules`
+- `wasm/` — Rust crate using `wgpu` 27, built with `wasm-pack --target no-modules`; the scene lives
+  in `wasm/src/shader.wgsl`
 - `public/wasm/` — generated wasm artifacts (`wgpu_game.js`, `wgpu_game_bg.wasm`), gitignored
 
 ## Prerequisites
@@ -29,6 +31,14 @@ npm run dev          # http://localhost:3000
 ```
 
 `npm run build` produces a static export in `out/`.
+
+## Tweaking the scene
+
+The Mandelbulb is rendered by a single raymarching fragment shader in
+`wasm/src/shader.wgsl`. The tunable constants at the top of that file control the
+Mandelbulb (power and iteration count), the raymarcher (step limit), the camera and
+rotation speed, and the palette. Edit them, rebuild the wasm (`npm run build:wasm`
+or `make wasm`), and reload the page.
 
 ## Docker & Make targets
 
