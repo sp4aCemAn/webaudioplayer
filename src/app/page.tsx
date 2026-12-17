@@ -1,5 +1,5 @@
-import WgpuCanvas from "@/components/WgpuCanvas";
+import PlayerShell from "@/components/player/PlayerShell";
 
 export default function Home() {
-  return <WgpuCanvas />;
+  return <PlayerShell />;
 }

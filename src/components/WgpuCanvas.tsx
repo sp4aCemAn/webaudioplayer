@@ -8,13 +8,19 @@ import {
   startWasm,
   type WgpuHandle,
 } from "@/lib/wgpu/loader";
+import type { VisualizerModeId } from "@/lib/visualizer/modes";
 
 type Status =
   | { kind: "loading" }
   | { kind: "ready" }
   | { kind: "error"; message: string };
 
-export default function WgpuCanvas() {
+interface WgpuCanvasProps {
+  mode?: VisualizerModeId;
+  className?: string;
+}
+
+export default function WgpuCanvas({ className }: WgpuCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Serialises start/release work per component so a StrictMode remount or a
   // retry can never start a second renderer on the same canvas before the
@@ -76,10 +82,10 @@ export default function WgpuCanvas() {
   };
 
   return (
-    <main className="stage">
+    <main className={`wgpu ${className ?? ""}`.trim()}>
       <canvas
         ref={canvasRef}
-        className="stage__canvas"
+        className="wgpu__canvas"
         role="img"
         aria-label="Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions"
       />

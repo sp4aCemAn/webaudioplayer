@@ -21,6 +21,14 @@ export interface WgpuHandle {
   stop(): void;
   /** Alias for `stop()`. */
   destroy(): void;
+  /** 0 = Mandelbulb, 1 = Bars & Waves, 2 = Neon Plasma. No-op once stopped. */
+  set_mode(mode: number): void;
+  /** Smoothed 0..1 values. No-op once stopped. */
+  set_audio(level: number, bass: number, mid: number, treble: number, beat: number): void;
+  /** Up to 64 log-spaced bins (0..1); missing bins are zeroed, extras ignored. */
+  set_spectrum(bins: Float32Array | readonly number[]): void;
+  /** Drives idle animations. No-op once stopped. */
+  set_playing(playing: boolean): void;
 }
 
 /** Shape of the global `wasm_bindgen` value defined by the classic script. */
