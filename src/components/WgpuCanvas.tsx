@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { getAudioEngine } from "@/lib/audio/engine";
 import {
   formatWgpuError,
   releaseWgpuHandle,
@@ -20,8 +21,16 @@ interface WgpuCanvasProps {
   className?: string;
 }
 
-export default function WgpuCanvas({ className }: WgpuCanvasProps) {
+const ARIA_LABELS: Record<VisualizerModeId, string> = {
+  0: "Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions",
+  1: "Audio-reactive WebGPU render of frequency bars, waves and a glowing centre ring",
+  2: "Audio-reactive WebGPU render of neon plasma with domain-warped noise",
+};
+
+export default function WgpuCanvas({ mode = 0, className }: WgpuCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Live handle for the current renderer, shared with the mode/audio effects.
+  const handleRef = useRef<WgpuHandle | null>(null);
   // Serialises start/release work per component so a StrictMode remount or a
   // retry can never start a second renderer on the same canvas before the
   // previous attempt has either been stopped or ruled out.
@@ -53,6 +62,7 @@ export default function WgpuCanvas({ className }: WgpuCanvasProps) {
           return;
         }
         activeHandle = handle;
+        handleRef.current = handle;
         setStatus({ kind: "ready" });
       } catch (error) {
         if (!cancelled) {
@@ -71,10 +81,66 @@ export default function WgpuCanvas({ className }: WgpuCanvasProps) {
       if (activeHandle) {
         const handle = activeHandle;
         activeHandle = null;
+        if (handleRef.current === handle) {
+          handleRef.current = null;
+        }
         releaseWgpuHandle(handle);
       }
     };
   }, [attempt]);
+
+  // Mode switches swap the active render pipeline without restarting.
+  useEffect(() => {
+    if (status.kind !== "ready") {
+      return;
+    }
+    const handle = handleRef.current;
+    if (!handle || handle.is_stopped()) {
+      return;
+    }
+    handle.set_mode(mode);
+  }, [mode, status]);
+
+  // Bridge the audio engine's analysis frames and playback status into wasm.
+  // Subscriptions only run while the renderer is ready; nothing here triggers
+  // React state updates.
+  useEffect(() => {
+    if (status.kind !== "ready") {
+      return;
+    }
+    const handle = handleRef.current;
+    if (!handle || handle.is_stopped()) {
+      return;
+    }
+
+    const engine = getAudioEngine();
+    let disposed = false;
+
+    const pushPlaying = () => {
+      if (disposed || handle.is_stopped()) {
+        return;
+      }
+      handle.set_playing(engine.snapshot.status === "playing");
+    };
+
+    pushPlaying();
+
+    const unsubscribeAnalysis = engine.subscribeAnalysis((frame) => {
+      if (disposed || handle.is_stopped()) {
+        return;
+      }
+      handle.set_audio(frame.level, frame.bass, frame.mid, frame.treble, frame.beat);
+      handle.set_spectrum(frame.spectrum);
+    });
+
+    const unsubscribeEngine = engine.subscribe(pushPlaying);
+
+    return () => {
+      disposed = true;
+      unsubscribeAnalysis();
+      unsubscribeEngine();
+    };
+  }, [status]);
 
   const handleRetry = () => {
     setStatus({ kind: "loading" });
@@ -82,12 +148,12 @@ export default function WgpuCanvas({ className }: WgpuCanvasProps) {
   };
 
   return (
-    <main className={`wgpu ${className ?? ""}`.trim()}>
+    <div className={`wgpu ${className ?? ""}`.trim()}>
       <canvas
         ref={canvasRef}
         className="wgpu__canvas"
         role="img"
-        aria-label="Animated WebGPU render of a rotating Mandelbulb fractal raymarched with signed distance functions"
+        aria-label={ARIA_LABELS[mode]}
       />
 
       <header className="hud">
@@ -122,6 +188,6 @@ export default function WgpuCanvas({ className }: WgpuCanvasProps) {
           </button>
         </section>
       ) : null}
-    </main>
+    </div>
   );
 }
