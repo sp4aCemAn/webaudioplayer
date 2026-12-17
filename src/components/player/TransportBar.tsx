@@ -42,6 +42,31 @@ function setProgress(element: HTMLElement | null, fraction: number): void {
   element.style.setProperty("--progress", clamp(fraction, 0, 1).toFixed(4));
 }
 
+// Browsers may auto-release pointer capture before pointerup/pointercancel runs,
+// and hasPointerCapture can still report true for a pointer that is no longer
+// active; releasePointerCapture then throws NotFoundError. Capture release is
+// best-effort cleanup, so ignore that failure and let the drag finish.
+function releasePointerCaptureSafely(
+  element: HTMLElement,
+  pointerId: number,
+): void {
+  try {
+    if (element.hasPointerCapture(pointerId)) {
+      element.releasePointerCapture(pointerId);
+    }
+  } catch (error) {
+    if (error instanceof DOMException) {
+      if (
+        error.name === "NotFoundError" ||
+        error.name === "InvalidPointerId"
+      ) {
+        return;
+      }
+    }
+    throw error;
+  }
+}
+
 export function TransportBar({ className }: { className?: string }) {
   const engine = getAudioEngine();
   const snapshot = usePlayer();
@@ -219,9 +244,7 @@ export function TransportBar({ className }: { className?: string }) {
     }
     seekDragRef.current.active = false;
     seekDragRef.current.pendingSeek = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    releasePointerCaptureSafely(event.currentTarget, event.pointerId);
     commitSeek(time);
   };
 
@@ -297,9 +320,7 @@ export function TransportBar({ className }: { className?: string }) {
       return;
     }
     volumeDragRef.current = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    releasePointerCaptureSafely(event.currentTarget, event.pointerId);
     if (volumeFrameRef.current !== 0) {
       cancelAnimationFrame(volumeFrameRef.current);
       volumeFrameRef.current = 0;

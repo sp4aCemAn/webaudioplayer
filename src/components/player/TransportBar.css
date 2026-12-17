@@ -211,14 +211,17 @@
 
 .transport-bar__volume {
   flex: 0 1 110px;
+  margin-inline: 2px;
   width: 110px;
   min-width: 44px;
 }
 
 .transport-bar__volume-label {
-  flex: 0 0 auto;
-  min-width: 3.2ch;
+  flex: 0 0 4ch;
+  width: 4ch;
+  margin-inline-start: 6px;
   text-align: right;
+  white-space: nowrap;
   color: var(--c-text-invert);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -257,13 +260,14 @@
   }
 
   .transport-bar__volume-label {
-    min-width: 2.6ch;
+    width: 4ch;
     font-size: 10px;
   }
 }
 
 /* Compact layout: dense two-row transport sized to --h-transport. */
-@media (max-width: 520px), (max-height: 520px) {
+@media (max-width: 520px),
+(max-height: 520px) {
   .transport-bar {
     height: var(--h-transport);
     gap: 1px;
@@ -327,7 +331,8 @@
   }
 
   .transport-bar__volume-label {
-    min-width: 2.6ch;
+    margin-inline-start: 6px;
+    width: 2ch;
     font-size: 9px;
   }
 }
@@ -362,6 +367,7 @@
 
 /* Keep mute (and volume keyboard shortcut) but drop the slider when too narrow. */
 @media (max-width: 340px) {
+
   .transport-bar__volume,
   .transport-bar__volume-label {
     display: none;
